@@ -15,6 +15,7 @@ from surrogate_safety_abm.behaviour import (
     sample_speed_mps,
 )
 from surrogate_safety_abm.config.city_profiles import CityProfile
+from surrogate_safety_abm.environment.intersection import Intersection
 from surrogate_safety_abm.geometry import Vec2
 
 _ARM_BASES: list[tuple[Vec2, float]] = [
@@ -29,6 +30,7 @@ def generate_agents(
     city: CityProfile,
     seed: int,
     n_vehicles: int = 12,
+    intersection: "Intersection | None" = None,
 ) -> list[VehicleAgent]:
     """Generate a heterogeneous fleet for a given city profile.
 
@@ -49,17 +51,29 @@ def generate_agents(
     weights = weights / weights.sum()
 
     agents: list[VehicleAgent] = []
+    arm_ids = sorted(intersection.arms.keys()) if intersection is not None else None
     for idx in range(n_vehicles):
         type_idx = int(rng.choice(len(types), p=weights))
         vehicle_type: VehicleType = types[type_idx]
         speed = sample_speed_mps(city, rng)
         gap = sample_critical_gap_s(city, rng)
-        base, heading = _ARM_BASES[idx % len(_ARM_BASES)]
-        offset = float(rng.uniform(0.0, 30.0))
-        position = Vec2(
-            base.x + offset * math.cos(heading),
-            base.y + offset * math.sin(heading),
-        )
+        if intersection is not None and arm_ids:
+            # Place agent on a real OSM arm: outward at distance d in
+            # [0.5*L, L], heading INTO the intersection (angle_rad + pi).
+            arm = intersection.arms[arm_ids[idx % len(arm_ids)]]
+            d = float(rng.uniform(0.5 * arm.length_m, arm.length_m))
+            position = Vec2(
+                intersection.centre.x + d * math.cos(arm.angle_rad),
+                intersection.centre.y + d * math.sin(arm.angle_rad),
+            )
+            heading = (arm.angle_rad + math.pi) % (2 * math.pi)
+        else:
+            base, heading = _ARM_BASES[idx % len(_ARM_BASES)]
+            offset = float(rng.uniform(0.0, 30.0))
+            position = Vec2(
+                base.x + offset * math.cos(heading),
+                base.y + offset * math.sin(heading),
+            )
         # The sampled speed can exceed VehicleAgent's default max_speed
         # of 16.7 m/s (~60 km/h): sample_speed_mps clips to 1.1 * v85,
         # and Ahmedabad's v85 = 55 km/h gives an upper clip of 16.81 m/s.

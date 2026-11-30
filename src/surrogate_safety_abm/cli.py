@@ -129,7 +129,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
         agents: list[Agent] = list(
-            generate_agents(city, seed=args.seed, n_vehicles=args.vehicle_count)
+            generate_agents(city, seed=args.seed, n_vehicles=args.vehicle_count,
+                            intersection=intersection)
         )
     else:
         agents = _build_demo_agents()
