@@ -89,3 +89,21 @@ Global flag: `--no-install` — fail instead of auto-installing missing deps.
 ## License and citation
 
 See `LICENSE` and `CITATION.cff`.
+
+
+## Study areas
+
+Two real Vadodara intersections with OpenStreetMap-derived geometry
+are available via the `--site` flag:
+
+| Site | Location | OSM node | Arms |
+|---|---|---|---|
+| `qismat_chowck` | Qismat Chowk, Vadodara | 8499269593 | 4 |
+| `Akota_garden`  | Akota Garden, Vadodara  | 8631923919 | 4 |
+
+  surrogate-safety simulate --site qismat_chowck --vehicle-count 20 --duration 60
+  surrogate-safety simulate --site Akota_garden  --vehicle-count 20 --duration 60
+
+Without `--site`, the simulator uses a generic four-legged intersection.
+See `docs/data_availability.md` for what data is and is not in this
+repository, and `docs/gap_report.md` for the coverage audit.
