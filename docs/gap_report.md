@@ -20,8 +20,8 @@ Status: audit complete. Last verified: 2026-11-22 (HEAD 71a6697 + PRs 10-12).
 
 | # | gap | severity |
 |---|---|---|
-| 1 | No observed Vaidya data in `data/raw/` — Table 2 cannot be reproduced from the repo | 🔴 paper-blocking |
-| 2 | No calibration code — evasive braking thresholds (2.0s, 1.0s) are hardcoded in `metrics_cli.py`; no fit function exists | 🔴 paper-blocking |
+| 1 | [DOCUMENTED] No observed Vaidya data in data/raw/ - see docs/data_availability.md. Paper claims restricted to reproducible simulation at two real OSM sites + verifiable math. | documented |
+| 2 | [DOCUMENTED] No calibration code - thresholds are manual (cli.py:25-26), not fit; paper claims 'selected by manual inspection' per docs/data_availability.md. | documented |
 | 3 | ~~`SimulationConfig.seed` not read by `engine.py`~~ **RESOLVED** — field removed; seed lives in `scenario.generate_agents` | ✅ |
 | 4 | `extreme_value.fit_ttc_gpd` untested | 🟡 next round |
 | 5 | `geometry.Vec2` class untested | 🟡 next round |
