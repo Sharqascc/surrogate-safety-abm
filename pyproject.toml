@@ -36,6 +36,7 @@ dev = [
     "sphinx-rtd-theme>=2.0",
     "scikit-learn",
     "statsmodels",
+    "pyproj>=3.6",
 ]
 
 [tool.hatch.build.targets.wheel]
