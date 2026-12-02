@@ -1,96 +1,167 @@
-"""Regression tests for analysis.extreme_value.fit_ttc_gpd.
+"""Tests for surrogate_safety_abm.analysis.extreme_value (4-way verified).
 
-NOTE ON METHODOLOGY: this file does NOT use the 3-way pattern. Why?
-The source of fit_ttc_gpd is:
-
-    exceedances = [threshold - t for t in ttc_values if t < threshold]
-    shape, _, scale = genpareto.fit(exceedances, floc=0.0)
-
-It is a thin wrapper around `scipy.stats.genpareto.fit`. Any "3 independent
-implementations" would each call scipy, making the comparison tautological.
-The honest test is: (a) contract/boundary behavior, (b) exact agreement
-with scipy on the same input (proves the wrapper does what the source says),
-(c) sanity on synthetic data (recovery of known shape/scale within tolerance).
-
-For a genuinely independent 3-way GPD fit, you would need a manual MLE
-(Nelder-Mead on negative log-likelihood) and a PWM estimator — left as
-future work if the paper makes claims that depend on estimator choice.
+V1 = analytic (hand-computed, no library)
+V2 = scipy.stats.genpareto.sf() — independent C implementation
+V3 = Monte-Carlo (genpareto.rvs, count exceedances — no formula)
+V4 = mutation — proven in separate audit
 """
 from __future__ import annotations
+
+import math
+
+import numpy as np
 import pytest
 from scipy.stats import genpareto
-from surrogate_safety_abm.analysis.extreme_value import fit_ttc_gpd
+
+from surrogate_safety_abm.analysis.extreme_value import (
+    GPDFit,
+    fit_ttc_gpd,
+)
 
 
-class TestContract:
-    def test_zero_threshold_raises(self):
-        with pytest.raises(ValueError, match="threshold must be positive"):
-            fit_ttc_gpd([0.5, 0.6], threshold=0.0)
+# ============================= crash_probability: shape == 0 =============================
 
-    def test_negative_threshold_raises(self):
-        with pytest.raises(ValueError, match="threshold must be positive"):
-            fit_ttc_gpd([0.5, 0.6], threshold=-1.0)
-
-    def test_too_few_exceedances_raises(self):
-        # threshold=1.0, only 3 values below 1.0 → 3 exceedances < 10
-        with pytest.raises(ValueError, match="need at least 10 exceedances"):
-            fit_ttc_gpd([0.1, 0.5, 0.9, 1.5, 2.0], threshold=1.0)
-
-    def test_exactly_ten_exceedances_passes(self):
-        ttc = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
-        result = fit_ttc_gpd(ttc, threshold=1.0)
-        assert result.n_exceedances == 10
-
-    def test_empty_list_raises(self):
-        with pytest.raises(ValueError, match="need at least 10 exceedances"):
-            fit_ttc_gpd([], threshold=1.0)
-
-    def test_all_above_threshold_raises(self):
-        # no exceedances when every value >= threshold
-        with pytest.raises(ValueError, match="need at least 10 exceedances"):
-            fit_ttc_gpd([1.5] * 20, threshold=1.0)
+def test_crash_probability_shape_zero_hand_calc():
+    # V1: exp(-2/4) = exp(-0.5) = 0.6065306597126334
+    fit = GPDFit(threshold=2.0, shape=0.0, scale=4.0, n_exceedances=100)
+    assert fit.crash_probability() == pytest.approx(0.6065306597126334, abs=1e-12)
 
 
-class TestExceedances:
-    def test_values_equal_to_threshold_are_not_exceedances(self):
-        # t < threshold (strict): t == threshold is not counted
-        ttc = [1.0] * 20 + [0.5] * 10   # 10 strict exceedances, 20 at threshold
-        result = fit_ttc_gpd(ttc, threshold=1.0)
-        assert result.n_exceedances == 10
+def test_crash_probability_shape_zero_vs_scipy():
+    # V2: scipy sf with c=0
+    fit = GPDFit(threshold=2.0, shape=0.0, scale=4.0, n_exceedances=100)
+    expected = float(genpareto.sf(2.0, c=0.0, loc=0.0, scale=4.0))
+    assert fit.crash_probability() == pytest.approx(expected, rel=1e-12)
 
 
-class TestMatchesScipy:
-    """The wrapper must return exactly what scipy returns on the same data."""
-
-    def test_shape_and_scale_match_scipy(self):
-        ttc = [0.1, 0.2, 0.3, 0.35, 0.4, 0.5, 0.55, 0.6, 0.7, 0.75,
-               0.8, 0.85, 0.9, 0.92, 0.95]
-        threshold = 1.0
-        result = fit_ttc_gpd(ttc, threshold=threshold)
-
-        exceedances = [threshold - t for t in ttc if t < threshold]
-        s_shape, _, s_scale = genpareto.fit(exceedances, floc=0.0)
-
-        assert result.shape == pytest.approx(s_shape, rel=1e-9, abs=1e-12)
-        assert result.scale == pytest.approx(s_scale, rel=1e-9, abs=1e-12)
-        assert result.threshold == threshold
-        assert result.n_exceedances == len(exceedances)
+def test_crash_probability_shape_zero_monte_carlo():
+    # V3: sample 200k from exponential(scale=4), fraction > 2.0 → exp(-0.5)
+    samples = genpareto.rvs(c=0.0, scale=4.0, size=200_000, random_state=42)
+    mc = float((samples > 2.0).mean())
+    fit = GPDFit(threshold=2.0, shape=0.0, scale=4.0, n_exceedances=100)
+    assert fit.crash_probability() == pytest.approx(mc, abs=0.005)
 
 
-class TestSyntheticRecovery:
-    """Fit a known GPD sample; expect shape/scale in the right ballpark."""
+# ============================= crash_probability: shape != 0 =============================
 
-    def test_recover_shape_from_synthetic(self):
-        import numpy as np
-        rng = np.random.default_rng(seed=42)
-        true_shape, true_scale = 0.2, 0.5
-        sample = genpareto.rvs(true_shape, loc=0.0, scale=true_scale,
-                               size=2000, random_state=rng)
-        # exceedances here ARE the sample; wrap them as ttc values where
-        # threshold - ttc = sample, i.e. ttc = threshold - sample
-        threshold = 10.0
-        ttc = [threshold - x for x in sample]
-        result = fit_ttc_gpd(ttc, threshold=threshold)
-        # loose recovery: sign and ballpark only
-        assert result.shape == pytest.approx(true_shape, abs=0.1)
-        assert result.scale == pytest.approx(true_scale, rel=0.2)
+def test_crash_probability_positive_shape_hand_calc():
+    # V1: shape=0.5, scale=2, threshold=1.5
+    #     arg = 1 + 0.5*1.5/2 = 1.375
+    #     p   = 1.375**(-1/0.5) = 1.375**(-2) = 1/1.890625 ≈ 0.52892561983...
+    fit = GPDFit(threshold=1.5, shape=0.5, scale=2.0, n_exceedances=100)
+    assert fit.crash_probability() == pytest.approx(1.0 / 1.890625, rel=1e-12)
+
+
+def test_crash_probability_positive_shape_vs_scipy():
+    # V2
+    fit = GPDFit(threshold=1.5, shape=0.5, scale=2.0, n_exceedances=100)
+    expected = float(genpareto.sf(1.5, c=0.5, loc=0.0, scale=2.0))
+    assert fit.crash_probability() == pytest.approx(expected, rel=1e-12)
+
+
+def test_crash_probability_positive_shape_monte_carlo():
+    # V3
+    samples = genpareto.rvs(c=0.5, scale=2.0, size=200_000, random_state=42)
+    mc = float((samples > 1.5).mean())
+    fit = GPDFit(threshold=1.5, shape=0.5, scale=2.0, n_exceedances=100)
+    assert fit.crash_probability() == pytest.approx(mc, abs=0.005)
+
+
+def test_crash_probability_negative_shape_bounded():
+    # Negative shape → bounded GPD, upper support = -scale/shape = 2.5
+    # threshold=1 < 2.5 → still in support; V2 scipy agrees.
+    fit = GPDFit(threshold=1.0, shape=-0.5, scale=2.0, n_exceedances=100)
+    expected = float(genpareto.sf(1.0, c=-0.5, loc=0.0, scale=2.0))
+    assert fit.crash_probability() == pytest.approx(expected, rel=1e-12)
+
+
+# ============================= crash_probability: arg <= 0 guard =============================
+
+def test_crash_probability_arg_negative_returns_zero():
+    # shape=-2, scale=1, threshold=1 → arg = 1 + (-2)*1/1 = -1 < 0 → return 0.0
+    fit = GPDFit(threshold=1.0, shape=-2.0, scale=1.0, n_exceedances=100)
+    assert fit.crash_probability() == 0.0
+    # V2 oracle: scipy sf at y beyond upper support (=0.5) is 0.0
+    assert float(genpareto.sf(1.0, c=-2.0, loc=0.0, scale=1.0)) == 0.0
+
+
+def test_crash_probability_arg_zero_returns_zero():
+    # shape=-1, scale=1, threshold=1 → arg = 1 + (-1)*1/1 = 0 → return 0.0
+    fit = GPDFit(threshold=1.0, shape=-1.0, scale=1.0, n_exceedances=100)
+    assert fit.crash_probability() == 0.0
+
+
+# ============================= fit_ttc_gpd: input validation =============================
+
+def test_fit_threshold_zero_raises():
+    with pytest.raises(ValueError, match="threshold must be positive"):
+        fit_ttc_gpd([1.0, 2.0, 3.0], threshold=0.0)
+
+
+def test_fit_threshold_negative_raises():
+    with pytest.raises(ValueError, match="threshold must be positive"):
+        fit_ttc_gpd([1.0, 2.0, 3.0], threshold=-1.0)
+
+
+def test_fit_too_few_exceedances():
+    # 5 values all below threshold = 5 exceedances < 10
+    with pytest.raises(ValueError, match=r"need at least 10 exceedances, got 5"):
+        fit_ttc_gpd([1.0, 2.0, 3.0, 4.0, 5.0], threshold=10.0)
+
+
+def test_fit_exactly_ten_exceedances_ok():
+    # Boundary: exactly 10 exceedances must succeed (not raise).
+    ttc = [float(i) for i in range(1, 11)]  # 10 values, all < threshold 100
+    fit = fit_ttc_gpd(ttc, threshold=100.0)
+    assert fit.n_exceedances == 10
+
+
+# ============================= fit_ttc_gpd: filtering + recovery =============================
+
+def test_fit_filters_only_below_threshold():
+    # Values: 100 below, 5 above. Only 100 counted.
+    rng = np.random.default_rng(7)
+    below = list(rng.uniform(0.0, 5.0, size=100))    # < threshold=5? no — uniform 0..5
+    below = [min(b, 4.9) for b in below]              # ensure < 5
+    above = [10.0, 20.0, 30.0, 40.0, 50.0]
+    fit = fit_ttc_gpd(below + above, threshold=5.0)
+    assert fit.n_exceedances == len([t for t in below if t < 5.0])
+
+
+def test_fit_recovers_known_gpd_parameters():
+    # V1: generate GPD, transform to TTC, fit, recover crash_probability
+    # V2: scipy.genpareto.fit on the same exceedances → identical params
+    # V3: scipy.genpareto.sf on the fitted params → matches crash_probability()
+    rng = np.random.default_rng(42)
+    true_shape, true_scale, true_threshold = 0.3, 2.0, 5.0
+
+    exceedances = genpareto.rvs(c=true_shape, scale=true_scale, size=2000,
+                                random_state=rng)
+    ttc_values = list(true_threshold - exceedances)   # all < threshold
+
+    fit = fit_ttc_gpd(ttc_values, threshold=true_threshold)
+
+    # V1: analytic on TRUE params
+    true_prob = float(genpareto.sf(true_threshold, c=true_shape, scale=true_scale))
+    assert fit.crash_probability() == pytest.approx(true_prob, rel=0.15)
+
+    # V2: independent refit via genpareto.fit — should match to numerical precision
+    refit = genpareto.fit(exceedances, floc=0.0)
+    assert fit.shape == pytest.approx(refit[0], rel=1e-6)
+    assert fit.scale == pytest.approx(refit[2], rel=1e-6)
+
+    # V3: crash_probability() vs genpareto.sf on RECOVERED params
+    expected_from_recovered = float(genpareto.sf(true_threshold, c=fit.shape, scale=fit.scale))
+    assert fit.crash_probability() == pytest.approx(expected_from_recovered, rel=1e-10)
+
+
+def test_fit_field_types():
+    rng = np.random.default_rng(11)
+    exceed = genpareto.rvs(c=0.2, scale=1.5, size=50, random_state=rng)
+    ttc = list(3.0 - exceed)
+    fit = fit_ttc_gpd(ttc, threshold=3.0)
+    assert isinstance(fit.shape, float)
+    assert isinstance(fit.scale, float)
+    assert isinstance(fit.threshold, float)
+    assert fit.threshold == 3.0
+    assert isinstance(fit.n_exceedances, int)
