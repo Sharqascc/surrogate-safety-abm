@@ -44,4 +44,7 @@ class Homography:
         n = points.shape[0]
         homogeneous = np.concatenate([points, np.ones((n, 1))], axis=1)
         transformed = homogeneous @ self.matrix.T
-        return cast(np.ndarray, transformed[:, :2] / transformed[:, 2:3])
+        w = transformed[:, 2:3]
+        if np.any(np.abs(w) < 1e-9):
+            raise ValueError("at least one point lies on the horizon")
+        return cast(np.ndarray, transformed[:, :2] / w)
