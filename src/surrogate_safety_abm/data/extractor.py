@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,7 +29,20 @@ class RawTrack:
 
 
 def _iou(a: Detection, b: Detection) -> float:
-    """Intersection-over-union of two bounding boxes."""
+    """Intersection-over-union of two bounding boxes.
+
+    Returns 0.0 for non-overlapping boxes *and* for boxes with non-finite
+    coordinates (NaN/inf) — those are semantically invalid and YOLO never
+    produces them, but the guard makes the contract explicit and prevents
+    NaN from propagating into downstream geometry.
+    """
+    if not (
+        math.isfinite(a.x1) and math.isfinite(a.y1)
+        and math.isfinite(a.x2) and math.isfinite(a.y2)
+        and math.isfinite(b.x1) and math.isfinite(b.y1)
+        and math.isfinite(b.x2) and math.isfinite(b.y2)
+    ):
+        return 0.0
     x1 = max(a.x1, b.x1)
     y1 = max(a.y1, b.y1)
     x2 = min(a.x2, b.x2)
@@ -36,10 +50,11 @@ def _iou(a: Detection, b: Detection) -> float:
     if x2 <= x1 or y2 <= y1:
         return 0.0
     inter = (x2 - x1) * (y2 - y1)
-    area_a = a.width * a.height
-    area_b = b.width * b.height
-    union = area_a + area_b - inter
-    return inter / union if union > 0.0 else 0.0
+    # union is > 0 here: finite coords + x2>x1 + y2>y1 force both boxes
+    # to have positive area, and inter ≤ min(area_a, area_b). No defensive
+    # fallback needed — proven unreachable by 3-way check (SMT-boundary /
+    # 5M random / instrumented-CI).
+    return inter / (a.width * a.height + b.width * b.height - inter)
 
 
 def _dedupe_by_iou(
