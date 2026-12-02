@@ -1,5 +1,7 @@
 """Unit tests for the simulation engine."""
 
+import math
+
 import pytest
 
 from surrogate_safety_abm.agents import VehicleAgent, VehicleType
@@ -243,3 +245,72 @@ class TestEngineBehaviourIntegration:
         # Behaviour should have reduced speeds below initial 10.0
         assert a.speed < 10.0
         assert b.speed < 10.0
+
+
+class TestValidationGaps:
+    """Coverage gap fillers for engine config validators."""
+
+    def test_min_speed_negative_rejected(self):
+        with pytest.raises(ValueError, match="min_speed_mps"):
+            SimulationConfig(min_speed_mps=-1.0)
+
+    def test_intersection_zone_zero_rejected(self):
+        with pytest.raises(ValueError, match="intersection_zone_m"):
+            SimulationConfig(intersection_zone_m=0.0)
+
+    def test_intersection_zone_negative_rejected(self):
+        with pytest.raises(ValueError, match="intersection_zone_m"):
+            SimulationConfig(intersection_zone_m=-1.0)
+
+from surrogate_safety_abm.simulation.recorder import Recorder
+from surrogate_safety_abm.simulation import engine as eng_mod
+
+
+class _FakeTTC:
+    def __init__(self, ttc_seconds, is_converging=True):
+        self.ttc_seconds = ttc_seconds
+        self.is_converging = is_converging
+
+
+class TestConflictBoundaries:
+    """Pins inclusive-at-boundary — catches > ↔ >= and < ↔ <= flips."""
+
+    def _pair_at_gap(self, gap):
+        half = gap / 2
+        a = VehicleAgent("a", Vec2(-half, 0.0), 5.0, 0.0)
+        b = VehicleAgent("b", Vec2(+half, 0.0), 5.0, math.pi)
+        return a, b
+
+    def _engine(self, a, b):
+        return SimulationEngine(
+            city=SURAT, intersection=_empty_intersection(),
+            agents=[a, b], config=SimulationConfig(duration_s=1.0),
+        )
+
+    def test_gap_exactly_at_conflict_radius_is_conflict(self):
+        a, b = self._pair_at_gap(15.0)
+        rec = Recorder()
+        self._engine(a, b)._detect_conflicts(0.1, rec)
+        assert len(rec.conflicts) == 1
+
+    def test_gap_exactly_at_min_gap_is_conflict(self):
+        a, b = self._pair_at_gap(2.0)
+        rec = Recorder()
+        self._engine(a, b)._detect_conflicts(0.1, rec)
+        assert len(rec.conflicts) == 1
+
+    def test_ttc_exactly_at_threshold_is_conflict(self, monkeypatch):
+        monkeypatch.setattr(eng_mod, "compute_ttc",
+                            lambda gap, relative_speed: _FakeTTC(5.0))
+        a, b = self._pair_at_gap(10.0)
+        rec = Recorder()
+        self._engine(a, b)._detect_conflicts(0.1, rec)
+        assert len(rec.conflicts) == 1
+
+    def test_ttc_above_threshold_no_event(self, monkeypatch):
+        monkeypatch.setattr(eng_mod, "compute_ttc",
+                            lambda gap, relative_speed: _FakeTTC(5.01))
+        a, b = self._pair_at_gap(10.0)
+        rec = Recorder()
+        self._engine(a, b)._detect_conflicts(0.1, rec)
+        assert len(rec.conflicts) == 0
