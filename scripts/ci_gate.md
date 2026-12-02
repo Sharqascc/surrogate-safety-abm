@@ -37,3 +37,19 @@ otherwise the rule is unsatisfiable and every push gets bypassed.
 Document the reason in the commit message. The bypass leaves no PR trail —
 the commit message is your only audit record. Turn enforcement back on
 immediately after.
+
+## PR dispatch troubleshooting
+
+Symptom: PR opened but `gh run list --branch <br>` shows no
+`pull_request` run within 60s.
+
+**Known issue (2026-12-02, unresolved):** dispatch wedge not
+fixed by Actions toggle. Two consecutive PRs (#24, #25) plus
+a fresh probe from origin/main all failed. Config verified
+correct via 3-way check (yaml + API + history 23/24 fired).
+
+**Workaround:** emergency bypass (top of this file) for
+merges until GitHub Support resolves.
+
+**Filing:** github.com/github/support with run IDs from
+the failed probes.
