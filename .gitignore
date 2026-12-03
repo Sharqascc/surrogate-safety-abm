@@ -53,3 +53,9 @@ data/raw/*.avi
 data/raw/*.mov
 data/processed/*.pkl
 *.precleanup
+
+# local coverage artifacts (from local verify scripts)
+.coverage*
+.cov_*.json
+.cov_html/
+.cov_*.html
