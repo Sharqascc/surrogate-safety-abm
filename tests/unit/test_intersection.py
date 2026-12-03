@@ -71,3 +71,33 @@ class TestIntersection:
         ic.add_arm(Approach("N", num_lanes=2))
         assert len(ic.arms) == 1
         assert ic.arms["N"].num_lanes == 2
+
+
+def test_close_neighbor_filtered_by_min_arm_length(tmp_path):
+    import networkx as nx
+    g = nx.DiGraph()
+    g.add_node("c", y=0.0, x=0.0)
+    g.add_node("close", y=0.00002, x=0.0)
+    g.add_node("far1", y=0.01, x=0.0)
+    g.add_node("far2", y=-0.01, x=0.0)
+    g.add_edge("close", "c")
+    g.add_edge("far1", "c")
+    g.add_edge("far2", "c")
+    path = tmp_path / "test.graphml"
+    nx.write_graphml(g, path)
+    ic = Intersection.from_osm(path, "c")
+    assert len(ic.arms) == 2  # "close" filtered, far1+far2 kept
+
+
+def test_too_few_arms_raises(tmp_path):
+    import networkx as nx
+    g = nx.DiGraph()
+    g.add_node("c", y=0.0, x=0.0)
+    g.add_node("n1", y=0.00002, x=0.0)
+    g.add_node("n2", y=-0.00002, x=0.0)
+    g.add_edge("n1", "c")
+    g.add_edge("n2", "c")
+    path = tmp_path / "test.graphml"
+    nx.write_graphml(g, path)
+    with pytest.raises(ValueError, match="not a junction"):
+        Intersection.from_osm(path, "c")
