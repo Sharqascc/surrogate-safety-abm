@@ -120,3 +120,113 @@ def test_cli_vehicle_count_produces_csv(tmp_path: Path, monkeypatch) -> None:
     assert out.exists()
     lines = out.read_text(encoding="utf-8").strip().splitlines()
     assert lines[0] == "time_s,agent_a,agent_b,ttc_s,drac_ms2,distance_m"
+
+
+import pytest as _pytest
+from pathlib import Path as _Path
+from surrogate_safety_abm import cli as cli_mod
+from surrogate_safety_abm.environment import Intersection as _RealIntersection
+
+
+class TestResolveBehavioursUnknown:
+    def test_unknown_raises(self):
+        with _pytest.raises(ValueError, match="unknown behaviours kind"):
+            cli_mod._resolve_behaviours("bogus")
+
+
+class TestSitePath:
+    def test_no_manifest_returns_2(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        rc = cli_mod.main(["--site", "qismat_chowck", "--dry-run"])
+        assert rc == 2
+        assert "manifest.json not found" in capsys.readouterr().err
+
+    def test_unknown_site_returns_2(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        d = tmp_path / "data" / "intersections"
+        d.mkdir(parents=True)
+        (d / "manifest.json").write_text('{"other": {"node_id": 1}}')
+        rc = cli_mod.main(["--site", "qismat_chowck", "--dry-run"])
+        assert rc == 2
+        assert "unknown site" in capsys.readouterr().err
+
+    def test_happy_path_calls_from_osm(self, tmp_path, monkeypatch):
+        calls = []
+        class _FakeIntersection:
+            @staticmethod
+            def from_osm(graphml, node_id, intersection_id=None):
+                calls.append((_Path(graphml).resolve(), node_id, intersection_id))
+                return _RealIntersection.four_legged(intersection_id=intersection_id)
+            @staticmethod
+            def four_legged(intersection_id=None):
+                return _RealIntersection.four_legged(intersection_id=intersection_id)
+        monkeypatch.setattr(cli_mod, "Intersection", _FakeIntersection)
+        monkeypatch.chdir(tmp_path)
+        d = tmp_path / "data" / "intersections"
+        d.mkdir(parents=True)
+        (d / "manifest.json").write_text('{"qismat_chowck": {"node_id": 42}}')
+        (d / "qismat_chowck.graphml").write_text("<xml/>")
+        rc = cli_mod.main(["--site", "qismat_chowck", "--dry-run"])
+        assert rc == 0
+        assert calls == [((d / "qismat_chowck.graphml").resolve(), 42, "qismat_chowck")]
+
+    def test_manifest_found_in_parent_dir(self, tmp_path, monkeypatch):
+        calls = []
+        class _FakeIntersection:
+            @staticmethod
+            def from_osm(graphml, node_id, intersection_id=None):
+                calls.append(node_id)
+                return _RealIntersection.four_legged(intersection_id=intersection_id)
+            @staticmethod
+            def four_legged(intersection_id=None):
+                return _RealIntersection.four_legged(intersection_id=intersection_id)
+        monkeypatch.setattr(cli_mod, "Intersection", _FakeIntersection)
+        root = tmp_path / "repo"
+        (root / "data" / "intersections").mkdir(parents=True)
+        (root / "data" / "intersections" / "manifest.json").write_text(
+            '{"qismat_chowck": {"node_id": 7}}')
+        sub = root / "sub"
+        sub.mkdir()
+        monkeypatch.chdir(sub)
+        rc = cli_mod.main(["--site", "qismat_chowck", "--dry-run"])
+        assert rc == 0
+        assert calls == [7]
+
+
+class TestConflictCsvWrite:
+    def test_one_conflict_writes_one_row(self, tmp_path, monkeypatch):
+        from surrogate_safety_abm.simulation.recorder import ConflictEvent
+        class _Rec:
+            conflicts = [ConflictEvent(time_s=1.0, agent_a="a", agent_b="b",
+                                       ttc_s=2.5, drac_ms2=4.5, distance_m=5.0)]
+            snapshots = []
+        class _Res:
+            steps_completed = 10
+            recorder = _Rec()
+        class _Eng:
+            def __init__(self, **kw): pass
+            def run(self): return _Res()
+        monkeypatch.setattr(cli_mod, "SimulationEngine", _Eng)
+        out = tmp_path / "conflicts.csv"
+        rc = cli_mod.main(["--out", str(out)])
+        assert rc == 0
+        lines = out.read_text().splitlines()
+        assert len(lines) == 2
+        assert lines[0].startswith("time_s,agent_a,agent_b")
+        assert lines[1] == "1.0,a,b,2.5,4.5,5.0"
+
+
+class TestResolveBehavioursErrorPath:
+    """Cover the except-ValueError branch in main() (lines 150-152)."""
+
+    def test_unknown_behaviour_returns_2(self, monkeypatch, capsys):
+        # Force _resolve_behaviours to raise, simulating a future
+        # behaviour choice added to _BEHAVIOURS_CHOICES but not handled
+        # in _resolve_behaviours — the safety net at lines 148-152.
+        def _raise(kind):
+            raise ValueError(f"unknown behaviours kind: {kind!r}")
+        monkeypatch.setattr(cli_mod, "_resolve_behaviours", _raise)
+        rc = cli_mod.main(["--dry-run"])
+        assert rc == 2
+        err = capsys.readouterr().err
+        assert "unknown behaviours kind" in err
