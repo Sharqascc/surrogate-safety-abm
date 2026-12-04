@@ -134,3 +134,20 @@ class TestCompareWrapper:
         assert r.mae == pytest.approx(mae(obs, sim), rel=1e-9)
         assert r.rmse == pytest.approx(rmse(obs, sim), rel=1e-9)
         assert r.pearson_r == pytest.approx(pearson_r(obs, sim)[0], rel=1e-9)
+
+
+def test_mean_diff_ci95_large_variance_uses_conservative_fallback():
+    """Regression: df_num overflowed float64 and raised OverflowError.
+
+    np.float64 turns the overflow into inf, df = inf, and the safety net
+    returns the conservative df=1 interval instead of crashing.
+    """
+    n = 10
+    a = math.sqrt(1.0e154 * n * (n - 1) / 2)          # var ≈ 1e155
+    obs = [a, -a] + [0.0] * (n - 2)
+    sim = [a, -a] + [0.0] * (n - 2)
+
+    diff, low, high = mean_diff_ci95(obs, sim)
+
+    assert all(math.isfinite(x) for x in (diff, low, high))
+    assert low <= diff <= high
