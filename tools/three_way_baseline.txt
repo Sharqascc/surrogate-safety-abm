@@ -1,0 +1,37 @@
+# Functions not yet three-way validated. This file must only shrink.
+# Format: <path>::<function>   # reason
+#
+# ── analysis/accuracy.py ────────────────────────────────
+src/surrogate_safety_abm/analysis/accuracy.py::rmse                     # TODO: sklearn.metrics.mean_squared_error
+src/surrogate_safety_abm/analysis/accuracy.py::mae                      # TODO: sklearn.metrics.mean_absolute_error
+src/surrogate_safety_abm/analysis/accuracy.py::pearson_r                # TODO: bootstrap leg
+src/surrogate_safety_abm/analysis/accuracy.py::ks_test                  # TODO: ECDF leg
+src/surrogate_safety_abm/analysis/accuracy.py::wasserstein_distance     # TODO: sort-accumulate leg
+src/surrogate_safety_abm/analysis/accuracy.py::compare                  # structural aggregator
+#
+# ── analysis/descriptive.py ─────────────────────────────
+# Answer key is stdlib: statistics.mean / statistics.stdev. Next PR.
+src/surrogate_safety_abm/analysis/descriptive.py::summarise             # TODO: statistics module
+src/surrogate_safety_abm/analysis/descriptive.py::summarise_ttc         # TODO: statistics module
+src/surrogate_safety_abm/analysis/descriptive.py::summarise_drac        # TODO: statistics module
+#
+# ── analysis/extreme_value.py ───────────────────────────
+src/surrogate_safety_abm/analysis/extreme_value.py::fit_ttc_gpd         # TODO: lmoments3 / PWM
+#
+# ── analysis/severity.py ────────────────────────────────
+src/surrogate_safety_abm/analysis/severity.py::classify_severity        # TODO: rank-based comparator
+src/surrogate_safety_abm/analysis/severity.py::severity_counts          # structural
+#
+# ── analysis/episodes.py ────────────────────────────────
+src/surrogate_safety_abm/analysis/episodes.py::collapse_episodes        # TODO: reverse-scan leg
+src/surrogate_safety_abm/analysis/episodes.py::episode_severity_counts  # structural
+#
+# ── analysis/visualisation.py (rendering, not computation) ──
+# These wrap matplotlib. matplotlib IS the standard answer key for
+# binning/CDF rendering; the underlying data is verified upstream in
+# analysis/accuracy.py and analysis/descriptive.py. Testing these would
+# be testing matplotlib itself. Excluded by design, not by omission.
+src/surrogate_safety_abm/analysis/visualisation.py::plot_ttc_histogram    # rendering only
+src/surrogate_safety_abm/analysis/visualisation.py::plot_drac_histogram   # rendering only
+src/surrogate_safety_abm/analysis/visualisation.py::plot_ttc_cdf          # rendering only
+src/surrogate_safety_abm/analysis/visualisation.py::plot_conflict_heatmap # rendering only

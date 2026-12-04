@@ -1,0 +1,30 @@
+# Every computational public function MUST be listed here (with a
+# three-way test) or in three_way_baseline.txt.
+
+[[functions]]
+path = "src/surrogate_safety_abm/analysis/accuracy.py"
+name = "mean_diff_ci95"
+test = "tests/differential/test_accuracy_three_way.py::test_mean_diff_ci95_three_way"
+legs = ["analytic_welch", "scipy_ttest", "statsmodels_comparemeans"]
+answer_key = "statsmodels_comparemeans"
+
+[[functions]]
+path = "src/surrogate_safety_abm/ssm/ttc.py"
+name = "compute_ttc"
+test = "tests/differential/test_ssm_three_way.py::test_compute_ttc_three_way"
+legs = ["compute_ttc", "hayward_formula", "published_table"]
+answer_key = "published_table"
+
+[[functions]]
+path = "src/surrogate_safety_abm/ssm/pet.py"
+name = "compute_pet"
+test = "tests/differential/test_ssm_three_way.py::test_compute_pet_three_way"
+legs = ["compute_pet", "direct_difference", "published_table"]
+answer_key = "published_table"
+
+[[functions]]
+path = "src/surrogate_safety_abm/ssm/drac.py"
+name = "compute_drac"
+test = "tests/differential/test_ssm_three_way.py::test_compute_drac_three_way"
+legs = ["compute_drac", "kinematics", "published_table"]
+answer_key = "published_table"
