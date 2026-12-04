@@ -105,4 +105,4 @@ jobs:
         with: {python-version: "3.11"}
       - run: pip install -e ".[dev]" mpmath lmoments3
       - run: python tools/check_three_way.py
-      - run: pytest -m three_way -q --no-header -p no:cacheprovider
+      - run: pytest -m three_way -q --no-header --no-cov -p no:cacheprovider
