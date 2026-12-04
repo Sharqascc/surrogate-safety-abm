@@ -95,3 +95,14 @@ jobs:
       - run: diff-cover coverage.xml
                --compare-branch=origin/${{ github.base_ref }}
                --fail-under=80 || true
+
+  three-way:
+    name: three-way validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install -e ".[dev]" mpmath lmoments3
+      - run: python tools/check_three_way.py
+      - run: pytest -m three_way -q --no-header --no-cov -p no:cacheprovider
