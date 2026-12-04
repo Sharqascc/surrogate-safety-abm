@@ -1,29 +1,19 @@
 # Functions not yet three-way validated. This file must only shrink.
 # Format: <path>::<function>   # reason
 #
-# ── analysis/accuracy.py ────────────────────────────────
-src/surrogate_safety_abm/analysis/accuracy.py::compare                  # structural aggregator
-#
-# ── analysis/descriptive.py ─────────────────────────────
-# Answer key is stdlib: statistics.mean / statistics.stdev. Validated — see manifest.
-#
-# ── analysis/extreme_value.py ───────────────────────────
-src/surrogate_safety_abm/analysis/extreme_value.py::fit_ttc_gpd         # TODO: lmoments3 / PWM
-#
-# ── analysis/severity.py ────────────────────────────────
-src/surrogate_safety_abm/analysis/severity.py::classify_severity        # TODO: rank-based comparator
-src/surrogate_safety_abm/analysis/severity.py::severity_counts          # structural
-#
-# ── analysis/episodes.py ────────────────────────────────
-src/surrogate_safety_abm/analysis/episodes.py::collapse_episodes        # TODO: reverse-scan leg
-src/surrogate_safety_abm/analysis/episodes.py::episode_severity_counts  # structural
-#
-# ── analysis/visualisation.py (rendering, not computation) ──
+# ── analysis/visualisation.py (rendering, not computation) ──────────────
 # These wrap matplotlib. matplotlib IS the standard answer key for
 # binning/CDF rendering; the underlying data is verified upstream in
-# analysis/accuracy.py and analysis/descriptive.py. Testing these would
-# be testing matplotlib itself. Excluded by design, not by omission.
+# analysis/accuracy.py and analysis/descriptive.py. Excluded by design,
+# not by omission.
 src/surrogate_safety_abm/analysis/visualisation.py::plot_ttc_histogram    # rendering only
 src/surrogate_safety_abm/analysis/visualisation.py::plot_drac_histogram   # rendering only
 src/surrogate_safety_abm/analysis/visualisation.py::plot_ttc_cdf          # rendering only
 src/surrogate_safety_abm/analysis/visualisation.py::plot_conflict_heatmap # rendering only
+
+# ── analysis/extreme_value.py ──────────────────────────────────────────
+# fit_ttc_gpd is a thin wrapper over scipy.stats.genpareto.fit(floc=0.0).
+# A three-way test would require an independent MLE oracle; scipy IS the
+# standard, and using it as leg 3 reproduces leg 1 exactly. Validated
+# two-way instead (test_fit_ttc_gpd_agrees_with_manual_mle).
+src/surrogate_safety_abm/analysis/extreme_value.py::fit_ttc_gpd       # no independent MLE oracle

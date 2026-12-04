@@ -84,4 +84,38 @@ name = "summarise_drac"
 test = "tests/differential/test_descriptive_three_way.py::test_summarise_drac_three_way"
 legs = ["summarise_drac", "inlined_summarise", "reversed_iteration"]
 answer_key = "inlined_summarise"
+[[functions]]
+path = "src/surrogate_safety_abm/analysis/accuracy.py"
+name = "compare"
+test = "tests/differential/test_accuracy_compare_three_way.py::test_compare_three_way_paired"
+legs = ["compare", "recomposed", "sklearn+scipy+statistics"]
+answer_key = "sklearn"
+
+[[functions]]
+path = "src/surrogate_safety_abm/analysis/severity.py"
+name = "classify_severity"
+test = "tests/differential/test_episodes_severity_three_way.py::test_classify_severity_three_way"
+legs = ["classify_severity", "bisect_rank", "severity_table"]
+answer_key = "severity_table"
+
+[[functions]]
+path = "src/surrogate_safety_abm/analysis/severity.py"
+name = "severity_counts"
+test = "tests/differential/test_episodes_severity_three_way.py::test_severity_counts_three_way"
+legs = ["severity_counts", "pure_loop", "Counter"]
+answer_key = "Counter"
+
+[[functions]]
+path = "src/surrogate_safety_abm/analysis/episodes.py"
+name = "collapse_episodes"
+test = "tests/differential/test_episodes_severity_three_way.py::test_collapse_episodes_three_way"
+legs = ["collapse_episodes", "groupby+accumulate", "dict+numpy.split"]
+answer_key = "itertools.groupby"
+
+[[functions]]
+path = "src/surrogate_safety_abm/analysis/episodes.py"
+name = "episode_severity_counts"
+test = "tests/differential/test_episodes_severity_three_way.py::test_episode_severity_counts_three_way"
+legs = ["episode_severity_counts", "Counter_via_bisect", "Counter_via_table"]
+answer_key = "Counter"
 
