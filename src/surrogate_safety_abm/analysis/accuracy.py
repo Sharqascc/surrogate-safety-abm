@@ -174,8 +174,12 @@ def mean_diff_ci95(observed: list[float], simulated: list[float]) -> tuple[float
     v1, v2 = float(np.var(obs, ddof=1)), float(np.var(sim, ddof=1))
     se = float(np.sqrt(v1 / n1 + v2 / n2))
     diff = m2 - m1
-    df_num = (v1 / n1 + v2 / n2) ** 2
-    df_den = (v1 / n1) ** 2 / (n1 - 1) + (v2 / n2) ** 2 / (n2 - 1)
+    # Intentional overflow: np.float64 yields inf (line 193 falls back
+    # to df=1). Suppress the warning so the library stays quiet.
+    with np.errstate(over="ignore"):
+        df_num = np.float64(v1 / n1 + v2 / n2) ** 2
+        df_den = (np.float64(v1 / n1) ** 2 / (n1 - 1)
+                  + np.float64(v2 / n2) ** 2 / (n2 - 1))
     # Underflow guard: if variances are so small that df_num and df_den
     # both round to zero in float64, the Welch df is not representable.
     # Use df=1 (the worst-case small-sample t) as a conservative fallback.
@@ -185,12 +189,12 @@ def mean_diff_ci95(observed: list[float], simulated: list[float]) -> tuple[float
         t_crit = float(stats.t.ppf(0.975, 1.0))
         return diff, diff - t_crit * se, diff + t_crit * se
     df = df_num / df_den
-    # Defensive: unreachable for finite inputs to _check_inputs (which
-    # rejects non-finite). For finite inputs: se > 0 → df_num > 0;
-    # df_den > 0 and finite (guarded above); df bounded by O(n).
-    # 3-way check (analytical + 100k fuzz + full-suite instrumentation)
-    # confirms dead code. Marked no-cover to preserve defensive intent.
-    if not np.isfinite(df) or df <= 0.0:  # pragma: no cover
+    # Reachable: huge finite variances make df_num overflow to inf while
+    # df_den stays finite (df_den has an extra (v/n)/(n-1) shrink factor).
+    # In that case df = inf → fall back to df=1 (widest t). Underflow
+    # (df_den == 0) is caught above; other inputs give df in
+    # (0, 4·max(n1-1, n2-1)]. Never raises, never returns NaN.
+    if not np.isfinite(df) or df <= 0.0:
         t_crit = float(stats.t.ppf(0.975, 1.0))
         return diff, diff - t_crit * se, diff + t_crit * se
     t_crit = float(stats.t.ppf(0.975, df))
