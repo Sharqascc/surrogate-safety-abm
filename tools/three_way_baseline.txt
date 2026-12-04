@@ -2,18 +2,10 @@
 # Format: <path>::<function>   # reason
 #
 # ── analysis/accuracy.py ────────────────────────────────
-src/surrogate_safety_abm/analysis/accuracy.py::rmse                     # TODO: sklearn.metrics.mean_squared_error
-src/surrogate_safety_abm/analysis/accuracy.py::mae                      # TODO: sklearn.metrics.mean_absolute_error
-src/surrogate_safety_abm/analysis/accuracy.py::pearson_r                # TODO: bootstrap leg
-src/surrogate_safety_abm/analysis/accuracy.py::ks_test                  # TODO: ECDF leg
-src/surrogate_safety_abm/analysis/accuracy.py::wasserstein_distance     # TODO: sort-accumulate leg
 src/surrogate_safety_abm/analysis/accuracy.py::compare                  # structural aggregator
 #
 # ── analysis/descriptive.py ─────────────────────────────
-# Answer key is stdlib: statistics.mean / statistics.stdev. Next PR.
-src/surrogate_safety_abm/analysis/descriptive.py::summarise             # TODO: statistics module
-src/surrogate_safety_abm/analysis/descriptive.py::summarise_ttc         # TODO: statistics module
-src/surrogate_safety_abm/analysis/descriptive.py::summarise_drac        # TODO: statistics module
+# Answer key is stdlib: statistics.mean / statistics.stdev. Validated — see manifest.
 #
 # ── analysis/extreme_value.py ───────────────────────────
 src/surrogate_safety_abm/analysis/extreme_value.py::fit_ttc_gpd         # TODO: lmoments3 / PWM
