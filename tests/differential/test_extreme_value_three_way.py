@@ -125,3 +125,77 @@ def test_fit_ttc_gpd_rejects_single():
 def test_fit_ttc_gpd_rejects_bad_threshold():
     with pytest.raises(ValueError):
         extreme_value.fit_ttc_gpd([0.5] * 20, 0.0)
+
+
+# ── EDGE-CASE ASSERTIONS (not protocol three-way; one-way literal asserts) ──
+# These close specific bug classes (<= vs <, off-by-one in count, empty tail).
+# They are NOT on the three-way manifest and add no protocol credit — the
+# three-way status of fit_ttc_gpd is unchanged (baseline, two-way only).
+
+def test_fit_ttc_gpd_boundary_at_threshold():
+    """Value exactly equal to threshold is NOT an exceedance (spec: t < threshold).
+
+    Fixture: 2 values AT threshold + 10 strictly below.
+    If impl uses <=, count is 12. If impl uses <, count is 10.
+    Varied exceedance values (0.1-0.9) so genpareto.fit has real variance.
+    """
+    ttc = [1.0, 1.0, 0.5, 0.4, 0.3, 0.6, 0.7, 0.2, 0.8, 0.1, 0.9, 0.35]
+    fit = extreme_value.fit_ttc_gpd(ttc, threshold=1.0)
+    assert fit.n_exceedances == 10, (
+        f"expected 10 (strict t < threshold), got {fit.n_exceedances}. "
+        f"12 means impl uses <= ; 11 means it drops only one of the two equal values"
+    )
+
+
+def test_fit_ttc_gpd_verified_exceedance_count():
+    """Hand-built: 15 distinct values below, 5 above → 15 exceedances."""
+    ttc = [0.5 + 0.01 * i for i in range(15)] + [2.0, 2.5, 3.0, 3.5, 4.0]
+    fit = extreme_value.fit_ttc_gpd(ttc, threshold=1.0)
+    assert fit.n_exceedances == 15
+
+
+def test_fit_ttc_gpd_ten_exceedances_boundary():
+    """Spec requires >= 10 exceedances. 9 raises, 10 works."""
+    nine = [0.5, 0.4, 0.3, 0.6, 0.7, 0.2, 0.8, 0.1, 0.9]
+    ten = nine + [0.35]
+    with pytest.raises(ValueError):
+        extreme_value.fit_ttc_gpd(nine, threshold=1.0)
+    fit = extreme_value.fit_ttc_gpd(ten, threshold=1.0)
+    assert fit.n_exceedances == 10
+
+
+def test_fit_ttc_gpd_no_exceedances_raises():
+    """All values at or above threshold → 0 exceedances → ValueError."""
+    ttc = [2.0, 2.5, 3.0] * 5
+    with pytest.raises(ValueError):
+        extreme_value.fit_ttc_gpd(ttc, threshold=1.0)
+
+
+def test_fit_ttc_gpd_duplicates_counted():
+    """Repeated values are distinct exceedances, not deduplicated."""
+    ttc = [0.5, 0.5, 0.5, 0.4, 0.4, 0.4, 0.3, 0.3, 0.3,
+           0.6, 0.6, 0.6, 0.7, 0.7, 0.7]
+    fit = extreme_value.fit_ttc_gpd(ttc, threshold=1.0)
+    assert fit.n_exceedances == 15
+
+
+def test_fit_ttc_gpd_documents_nan_inf_silent_skip():
+    """FINDING — current (undocumented) behaviour, not a claim of correctness.
+
+    NaN and +inf satisfy ``t < threshold == False`` and are silently excluded.
+    -inf satisfies ``t < threshold == True`` and produces exceedance = +inf,
+    which crashes scipy.stats.genpareto.fit with a numerical error.
+
+    A future fix should add:
+        if any(not math.isfinite(t) for t in ttc_values):
+            raise ValueError("TTC values must be finite")
+
+    This test asserts today's behaviour so a future change is a visible diff.
+    """
+    import math
+    ttc = [math.nan, math.inf] + [0.5 + 0.01*i for i in range(10)]
+    fit = extreme_value.fit_ttc_gpd(ttc, threshold=1.0)
+    assert fit.n_exceedances == 10, (
+        "expected NaN and +inf excluded; if this changes, someone added "
+        "explicit non-finite validation — update the finding"
+    )

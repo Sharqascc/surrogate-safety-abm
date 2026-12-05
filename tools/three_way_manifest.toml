@@ -12,22 +12,22 @@ answer_key = "statsmodels_comparemeans"
 path = "src/surrogate_safety_abm/ssm/ttc.py"
 name = "compute_ttc"
 test = "tests/differential/test_ssm_three_way.py::test_compute_ttc_three_way"
-legs = ["compute_ttc", "hayward_formula", "published_table"]
-answer_key = "published_table"
+legs = ["compute_ttc", "brentq_root_finding", "exact_rational"]
+answer_key = "exact_rational"
 
 [[functions]]
 path = "src/surrogate_safety_abm/ssm/pet.py"
 name = "compute_pet"
 test = "tests/differential/test_ssm_three_way.py::test_compute_pet_three_way"
-legs = ["compute_pet", "direct_difference", "published_table"]
-answer_key = "published_table"
+legs = ["compute_pet", "integer_milliseconds", "exact_rational"]
+answer_key = "exact_rational"
 
 [[functions]]
 path = "src/surrogate_safety_abm/ssm/drac.py"
 name = "compute_drac"
 test = "tests/differential/test_ssm_three_way.py::test_compute_drac_three_way"
-legs = ["compute_drac", "kinematics", "published_table"]
-answer_key = "published_table"
+legs = ["compute_drac", "algebraic_reorder", "exact_rational"]
+answer_key = "exact_rational"
 
 [[functions]]
 path = "src/surrogate_safety_abm/analysis/accuracy.py"
