@@ -1,24 +1,27 @@
 """Top-level entry point for the surrogate-safety CLI.
 
-Subcommands (each module owns its own `main(argv)`):
-  setup      install package + dev deps
-  doctor     environment report
-  simulate   run the ABM simulation (cli.main)
-  metrics    compute accuracy metrics (metrics_cli.main)
-  release    commit, push, PR, wait for checks, merge
+LAZY IMPORTS: `cli`, `metrics_cli`, `release` pull in numpy / scipy / sklearn /
+networkx at module load. Importing them eagerly here would crash `doctor` and
+`setup` on a fresh environment where those deps are missing — which is exactly
+the situation those commands exist to fix.
 
-LAZY IMPORTS: `cli`, `metrics_cli`, and `release` pull in numpy / scipy /
-networkx / requests at module load. Importing them at the top of this file
-would crash `doctor` and `setup` on a fresh environment where those deps
-are missing — which is exactly the situation those commands exist to fix.
+PEP 562 `__getattr__` keeps `main.cli` etc. accessible as module attributes
+(so tests can `monkeypatch.setattr(main.cli, "main", mock)`), but only resolves
+them on first access.
+
+`bootstrap` is a light module (subprocess + sys only) and stays eager, so
+`main.bootstrap.install_deps` is patchable directly.
 """
 from __future__ import annotations
 
+import importlib
 import sys
+
+from surrogate_safety_abm import bootstrap   # light; no numpy/scipy
 
 
 def _version() -> str:
-    """Package version, read lazily so import errors don't hide it."""
+    """Installed package version, tolerant of editable / dev installs."""
     try:
         from importlib.metadata import version, PackageNotFoundError
         try:
@@ -46,32 +49,41 @@ Global flags (consumed anywhere):
 Run `surrogate-safety <command> --help` for subcommand help."""
 
 
+def __getattr__(name: str):
+    """PEP 562 lazy resolution for heavy-dependency submodules.
+
+    `main.cli`, `main.metrics_cli`, `main.release` are resolved only on
+    access, keeping `import main` cheap and numpy-free.
+    """
+    if name in ("cli", "metrics_cli", "release"):
+        mod = importlib.import_module(f"surrogate_safety_abm.{name}")
+        globals()[name] = mod  # cache: subsequent access is a plain attribute hit
+        return mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 def _usage_and_exit(code: int = 2) -> int:
     print(_USAGE, file=sys.stdout if code == 0 else sys.stderr)
     return code
 
 
 def _cmd_setup(rest: list[str], no_install: bool) -> int:
-    from surrogate_safety_abm import bootstrap
     return bootstrap.install_deps(dev=True)
 
 
 def _cmd_doctor(rest: list[str], no_install: bool) -> int:
-    from surrogate_safety_abm import bootstrap
     return bootstrap.print_doctor_report()
 
 
 def _cmd_simulate(rest: list[str], no_install: bool) -> int:
-    from surrogate_safety_abm import bootstrap
     rc = bootstrap.ensure_environment(no_install=no_install)
     if rc != 0:
         return rc
-    from surrogate_safety_abm import cli
+    from surrogate_safety_abm import cli   # same cached module as `main.cli`
     return cli.main(rest)
 
 
 def _cmd_metrics(rest: list[str], no_install: bool) -> int:
-    from surrogate_safety_abm import bootstrap
     rc = bootstrap.ensure_environment(no_install=no_install)
     if rc != 0:
         return rc
