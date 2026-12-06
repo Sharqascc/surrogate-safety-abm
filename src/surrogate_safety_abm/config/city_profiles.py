@@ -35,7 +35,7 @@ class CityProfile(BaseModel):
             (seconds).
         critical_gap_std_s: Standard deviation of the critical gap (seconds).
         approach_speed_85_kph: 85th-percentile approach speed (km/h).
-        conflict_zone_radius_m: Radius of the modelled conflict zone.
+        conflict_zone_radius_m: RESERVED — not consumed by the engine. Engine uses `intersection_zone_m` (SimulationConfig). Kept for future PET/zone-occupancy integration; see FINDINGS.md #4.
     """
 
     name: str
@@ -45,7 +45,7 @@ class CityProfile(BaseModel):
     critical_gap_mean_s: float = Field(gt=0.0)
     critical_gap_std_s: float = Field(gt=0.0)
     approach_speed_85_kph: float = Field(gt=0.0)
-    conflict_zone_radius_m: float = Field(default=5.0, gt=0.0)
+    conflict_zone_radius_m: float = Field(default=5.0, gt=0.0)  # RESERVED: unused by engine; see FINDINGS.md #4
 
     @field_validator("pcu_composition")
     @classmethod
