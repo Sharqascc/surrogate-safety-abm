@@ -39,6 +39,7 @@ Commands:
   doctor      Print environment report (versions, missing deps)
   simulate    Run the ABM simulation
   metrics     Compute TTC/PET/DRAC accuracy metrics
+  analyse     Summarise / classify / collapse / fit a single conflicts CSV
   release     Commit, push, open PR, wait for checks, merge
 
 Global flags (consumed anywhere):
@@ -55,7 +56,7 @@ def __getattr__(name: str):
     `main.cli`, `main.metrics_cli`, `main.release` are resolved only on
     access, keeping `import main` cheap and numpy-free.
     """
-    if name in ("cli", "metrics_cli", "release"):
+    if name in ("cli", "metrics_cli", "release", "analyse"):
         mod = importlib.import_module(f"surrogate_safety_abm.{name}")
         globals()[name] = mod  # cache: subsequent access is a plain attribute hit
         return mod
@@ -91,6 +92,11 @@ def _cmd_metrics(rest: list[str], no_install: bool) -> int:
     return metrics_cli.main(rest)
 
 
+def _cmd_analyse(rest: list[str], no_install: bool) -> int:
+    from surrogate_safety_abm import analyse
+    return analyse.main(rest)
+
+
 def _cmd_release(rest: list[str], no_install: bool) -> int:
     from surrogate_safety_abm import release
     return release.main(rest)
@@ -102,6 +108,7 @@ _COMMANDS = {
     "simulate": _cmd_simulate,
     "metrics":  _cmd_metrics,
     "release":  _cmd_release,
+    "analyse":  _cmd_analyse,
 }
 
 
