@@ -83,27 +83,69 @@ def test_summarise_all_equal():
 
 
 @pytest.mark.three_way
+@pytest.mark.three_way
 def test_summarise_ttc_three_way():
+    """Three-way with a real numeric answer key.
+
+    Previous version had all three legs call ``summarise`` (leg 2 identical
+    to leg 1; leg 3 same function on reversed input). That was rule-2
+    non-compliance — the test could not fail due to a bug inside summarise.
+    Leg 2 is now hand-computed, leg 3 is numpy. Order-independence is tested
+    separately in test_summarise_ttc_order_independent.
+    """
     events = [_make_event(ttc_s=float(i), drac_ms2=100.0 + i) for i in range(10)]
     leg1 = _vec(descriptive.summarise_ttc(events))
-    leg2 = _vec(descriptive.summarise([ev.ttc_s for ev in events]))
-    leg3 = _vec(descriptive.summarise(
-        [events[i].ttc_s for i in reversed(range(len(events)))]))
+
+    # leg 2 — manual extraction + hand-computed stats (no summarise call)
+    extracted = [ev.ttc_s for ev in events]
+    s = sorted(extracted); n = len(s)
+    med = s[n // 2] if n % 2 else 0.5 * (s[n // 2 - 1] + s[n // 2])
+    leg2 = np.array([n, sum(s) / n, med, _manual_percentile(s, 0.85),
+                     s[0], s[-1]], dtype=float)
+
+    # leg 3 — numpy on extracted values (answer key)
+    arr = np.asarray(extracted, dtype=float)
+    leg3 = np.array([arr.size, arr.mean(), float(np.median(arr)),
+                     float(np.percentile(arr, 85, method="linear")),
+                     arr.min(), arr.max()], dtype=float)
+
     assert_three_way_agree(leg1, leg2, leg3, rtol=1e-12, atol=1e-12,
-        labels=("summarise_ttc", "inlined_summarise",
-                "reversed_iteration (answer key)"))
+        labels=("summarise_ttc", "manual_extract_compute", "numpy (answer key)"))
+
+
+def test_summarise_ttc_order_independent():
+    """Property test: reversed input produces identical summary."""
+    events = [_make_event(ttc_s=float(i), drac_ms2=100.0 + i) for i in range(10)]
+    forward  = _vec(descriptive.summarise_ttc(events))
+    backward = _vec(descriptive.summarise_ttc(list(reversed(events))))
+    assert np.array_equal(forward, backward)
 
 
 @pytest.mark.three_way
 def test_summarise_drac_three_way():
     events = [_make_event(ttc_s=i * 0.1, drac_ms2=50.0 + 3 * i) for i in range(7)]
     leg1 = _vec(descriptive.summarise_drac(events))
-    leg2 = _vec(descriptive.summarise([ev.drac_ms2 for ev in events]))
-    leg3 = _vec(descriptive.summarise(
-        [events[i].drac_ms2 for i in reversed(range(len(events)))]))
+
+    extracted = [ev.drac_ms2 for ev in events]
+    s = sorted(extracted); n = len(s)
+    med = s[n // 2] if n % 2 else 0.5 * (s[n // 2 - 1] + s[n // 2])
+    leg2 = np.array([n, sum(s) / n, med, _manual_percentile(s, 0.85),
+                     s[0], s[-1]], dtype=float)
+
+    arr = np.asarray(extracted, dtype=float)
+    leg3 = np.array([arr.size, arr.mean(), float(np.median(arr)),
+                     float(np.percentile(arr, 85, method="linear")),
+                     arr.min(), arr.max()], dtype=float)
+
     assert_three_way_agree(leg1, leg2, leg3, rtol=1e-12, atol=1e-12,
-        labels=("summarise_drac", "inlined_summarise",
-                "reversed_iteration (answer key)"))
+        labels=("summarise_drac", "manual_extract_compute", "numpy (answer key)"))
+
+
+def test_summarise_drac_order_independent():
+    events = [_make_event(ttc_s=i * 0.1, drac_ms2=50.0 + 3 * i) for i in range(7)]
+    forward  = _vec(descriptive.summarise_drac(events))
+    backward = _vec(descriptive.summarise_drac(list(reversed(events))))
+    assert np.array_equal(forward, backward)
 
 
 def test_summarise_ttc_uses_correct_field():
