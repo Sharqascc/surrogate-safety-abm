@@ -19,3 +19,15 @@ Commit: 4bcab61
 5. PET: validated in ssm/pet.py but never called from engine.py. Paper computes TTC + DRAC only.
 6. Real-site run: Qismat 49 episodes / 2% serious; Akota 49 episodes / 6% serious. Caveats:
    single seed 42, one sub-10m arm per site, 1 lane per arm hardcoded.
+
+7. OPEN 2026-12-06 — `release.py` reads `os.environ` for `GH_TOKEN`; Colab
+   Secrets live in `userdata`. Every release call needs an extra
+   `env={"GH_TOKEN": userdata.get("GH_TOKEN")}`. Fix: add
+   `--token-from-colab` flag or have `colab.sh` export the secret.
+
+8. OPEN 2026-12-06 — `release` doesn't resume interrupted runs. If the
+   process dies between PR creation and check polling, re-running fails
+   with "nothing to commit" (working tree clean). Should detect an
+   existing open PR for the branch and jump straight to polling.
+   Discovered when Colab dropped the runtime mid-release; the push + PR
+   creation succeeded and only the merge needed manual completion.
