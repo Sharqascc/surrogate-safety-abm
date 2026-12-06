@@ -159,9 +159,14 @@ def test_main_calls_dispatch_with_sys_argv(monkeypatch):
 
 
 def test_main_module_calls_both_handlers():
-    src = inspect.getsource(main.dispatch)
-    assert "cli.main(" in src
-    assert "metrics_cli.main(" in src
+    """Guard: main.py must delegate to the sub-CLIs.
+
+    Previously both calls lived in `dispatch`'s source. After the registry
+    refactor they live in their respective handlers, so inspect those.
+    Behaviour is separately covered by the mocking tests above.
+    """
+    assert "cli.main(" in inspect.getsource(main._cmd_simulate)
+    assert "metrics_cli.main(" in inspect.getsource(main._cmd_metrics)
 
 
 def test_only_main_has_main_guard():
