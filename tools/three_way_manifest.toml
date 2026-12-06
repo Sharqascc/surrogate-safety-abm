@@ -75,15 +75,15 @@ answer_key = "numpy"
 path = "src/surrogate_safety_abm/analysis/descriptive.py"
 name = "summarise_ttc"
 test = "tests/differential/test_descriptive_three_way.py::test_summarise_ttc_three_way"
-legs = ["summarise_ttc", "inlined_summarise", "reversed_iteration"]
-answer_key = "inlined_summarise"
+legs = ["summarise_ttc", "manual_extract_compute", "numpy"]
+answer_key = "numpy"
 
 [[functions]]
 path = "src/surrogate_safety_abm/analysis/descriptive.py"
 name = "summarise_drac"
 test = "tests/differential/test_descriptive_three_way.py::test_summarise_drac_three_way"
-legs = ["summarise_drac", "inlined_summarise", "reversed_iteration"]
-answer_key = "inlined_summarise"
+legs = ["summarise_drac", "manual_extract_compute", "numpy"]
+answer_key = "numpy"
 [[functions]]
 path = "src/surrogate_safety_abm/analysis/accuracy.py"
 name = "compare"
