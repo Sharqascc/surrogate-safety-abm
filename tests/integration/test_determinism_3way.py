@@ -18,7 +18,7 @@ from surrogate_safety_abm.config.city_profiles import SURAT
 from surrogate_safety_abm.environment import Intersection
 from surrogate_safety_abm.simulation import SimulationConfig, SimulationEngine
 from surrogate_safety_abm.simulation.scenario import (
-    generate_agents, make_city_behaviours,
+    generate_agents, standard_behaviours,
 )
 
 
@@ -27,7 +27,7 @@ def _run(seed: int, n_vehicles: int = 5, duration_s: float = 5.0):
     cfg = SimulationConfig(duration_s=duration_s)      # ← no seed, per fix
     ic  = Intersection.four_legged(intersection_id="determinism")
     return SimulationEngine(city=SURAT, intersection=ic, agents=agents,
-                            config=cfg, behaviours=make_city_behaviours(SURAT)).run()
+                            config=cfg, behaviours=standard_behaviours()).run()
 
 
 def _deep(a, b) -> bool:
