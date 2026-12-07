@@ -132,34 +132,55 @@ def _pipeline_unused(src_root: Path) -> list[dict]:
 
 
 def _dead_config_fields(src_root: Path) -> list[dict]:
+    """Fields defined via pydantic Field() but never referenced anywhere in src/.
+
+    "Referenced" per cited spec (no stdlib implements this):
+        field is dead  iff  (count of `obj.field` Attribute.attr == 0)
+                        AND (count of `func(field=...)` Call keyword == 0)
+        across every .py under src_root.
+
+    Pass 1 collects pydantic Field() definitions from config/profile files.
+    Pass 2 counts attr + kwarg references across ALL of src/ — prior version
+    only scanned config files, producing false positives for fields used
+    elsewhere (e.g. speed_sampling.py uses city.critical_gap_mean_s).
+    """
     fields: list[dict] = []
     attr_refs: Counter = Counter()
+    kwarg_refs: Counter = Counter()
     for py in src_root.rglob("*.py"):
         if "__pycache__" in str(py):
-            continue
-        if "config" not in py.name and "profile" not in py.name:
             continue
         try:
             tree = ast.parse(py.read_text())
         except SyntaxError:
             continue
         rel = py.relative_to(src_root.parent)
+        # pass 1: pydantic Field definitions, config/profile files only
+        if "config" in py.name or "profile" in py.name:
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ClassDef):
+                    for stmt in node.body:
+                        if (isinstance(stmt, ast.AnnAssign)
+                                and isinstance(stmt.target, ast.Name)
+                                and isinstance(stmt.value, ast.Call)
+                                and isinstance(stmt.value.func, ast.Name)
+                                and stmt.value.func.id == "Field"):
+                            fields.append({
+                                "file": str(rel), "class": node.name,
+                                "name": stmt.target.id, "lineno": stmt.lineno,
+                            })
+        # pass 2: refs everywhere
         for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef):
-                for stmt in node.body:
-                    if (isinstance(stmt, ast.AnnAssign)
-                            and isinstance(stmt.target, ast.Name)
-                            and isinstance(stmt.value, ast.Call)
-                            and isinstance(stmt.value.func, ast.Name)
-                            and stmt.value.func.id == "Field"):
-                        fields.append({
-                            "file": str(rel), "class": node.name,
-                            "name": stmt.target.id, "lineno": stmt.lineno,
-                        })
             if isinstance(node, ast.Attribute):
                 attr_refs[node.attr] += 1
-    return [f for f in fields if attr_refs.get(f["name"], 0) == 0]
-
+            elif isinstance(node, ast.Call):
+                for kw in node.keywords:
+                    if kw.arg:
+                        kwarg_refs[kw.arg] += 1
+    return [
+        f for f in fields
+        if attr_refs.get(f["name"], 0) == 0 and kwarg_refs.get(f["name"], 0) == 0
+    ]
 
 def _group_by_file(funcs: list[dict]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = defaultdict(list)
