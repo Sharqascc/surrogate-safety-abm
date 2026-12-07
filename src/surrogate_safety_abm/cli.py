@@ -41,7 +41,8 @@ def _resolve_behaviours(kind: str) -> list[BehaviourModel]:
     if kind == "none":
         return []
     if kind == "standard":
-        return [GapAcceptanceModel(), EvasiveBrakingModel()]
+        from surrogate_safety_abm.simulation.scenario import standard_behaviours
+        return standard_behaviours()
     if kind == "calibrated":
         return [
             GapAcceptanceModel(),

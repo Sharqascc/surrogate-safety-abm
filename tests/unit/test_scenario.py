@@ -14,7 +14,7 @@ from surrogate_safety_abm.config.city_profiles import (
 )
 from surrogate_safety_abm.simulation.scenario import (
     generate_agents,
-    make_city_behaviours,
+    standard_behaviours,
 )
 
 
@@ -67,14 +67,14 @@ def test_generate_agents_speeds_within_max() -> None:
         assert 0.0 < a.speed <= a.max_speed
 
 
-def test_make_city_behaviours_returns_standard_stack() -> None:
+def test_standard_behaviours_returns_standard_stack() -> None:
     """The default behaviour stack is gap-acceptance then evasive-braking."""
     from surrogate_safety_abm.behaviour import (
         EvasiveBrakingModel,
         GapAcceptanceModel,
     )
 
-    behaviours = make_city_behaviours(VADODARA)
+    behaviours = standard_behaviours()
     assert len(behaviours) == 2
     assert isinstance(behaviours[0], GapAcceptanceModel)
     assert isinstance(behaviours[1], EvasiveBrakingModel)

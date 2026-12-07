@@ -95,17 +95,13 @@ def generate_agents(
     return agents
 
 
-def make_city_behaviours(city: CityProfile) -> list[BehaviourModel]:
-    """Return the standard behaviour stack for a city simulation.
+def standard_behaviours() -> list[BehaviourModel]:
+    """Return the standard behaviour stack.
 
-    Args:
-        city: City profile (currently used to configure yield deceleration).
-
-    Returns:
-        A list of behaviour models in execution order.
+    GapAcceptanceModel then EvasiveBrakingModel. Neither uses city-profile
+    parameters. Speeds and gap acceptance ARE city-parameterised; braking
+    is not (uses EvasiveBrakingModel defaults).
     """
-    del city  # deceleration currently uses model defaults
-    return [
-        GapAcceptanceModel(),
-        EvasiveBrakingModel(),
-    ]
+    return [GapAcceptanceModel(), EvasiveBrakingModel()]
+
+

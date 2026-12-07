@@ -15,7 +15,7 @@ from surrogate_safety_abm.simulation.recorder import (
 )
 from surrogate_safety_abm.simulation.scenario import (
     generate_agents,
-    make_city_behaviours,
+    standard_behaviours,
 )
 
 __all__ = [
@@ -29,5 +29,5 @@ __all__ = [
     "SimulationEngine",
     "SimulationResult",
     "generate_agents",
-    "make_city_behaviours",
+    "standard_behaviours",
 ]

@@ -144,10 +144,10 @@ class TestScenarioGeneration:
         # Surat v85 = 50 kph > Vadodara v85 = 45 kph
         assert surat_mean_v > vad_mean_v
 
-    def test_make_city_behaviours_returns_two(self) -> None:
-        from surrogate_safety_abm.simulation import make_city_behaviours
+    def test_standard_behaviours_returns_two(self) -> None:
+        from surrogate_safety_abm.simulation import standard_behaviours
 
-        stack = make_city_behaviours(SURAT)
+        stack = standard_behaviours()
         assert len(stack) == 2
         assert isinstance(stack[0], GapAcceptanceModel)
         assert isinstance(stack[1], EvasiveBrakingModel)
