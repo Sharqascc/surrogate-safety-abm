@@ -31,3 +31,18 @@ Commit: 4bcab61
    existing open PR for the branch and jump straight to polling.
    Discovered when Colab dropped the runtime mid-release; the push + PR
    creation succeeded and only the merge needed manual completion.
+
+9. OPEN 2026-12-07 — behavioural calibration is partial. Speed
+   (`approach_speed_85_kph`) and gap acceptance (`critical_gap_mean_s`,
+   `critical_gap_std_s`) ARE city-parameterised via `generate_agents()` →
+   `sample_speed_mps()` / `sample_critical_gap_s()`. Braking behaviour is NOT:
+   `EvasiveBrakingModel()` uses defaults, or the `--behaviours calibrated`
+   override in `cli.py` uses hardcoded constants
+   (`_CALIBRATED_SOFT_TTC_S=2.0`, `_CALIBRATED_HARD_TTC_S=1.0`), not fitted
+   data. Paper methods must state which parameters come from the Vadodara
+   profile and which are defaults.
+
+10. RESOLVED 2026-12-07 — `make_city_behaviours(city)` renamed to
+    `standard_behaviours()`. Original accepted a city, did `del city`, and
+    returned the same stack — docstring lied. Now `cli._resolve_behaviours
+    ('standard')` delegates to it (PR #41).
