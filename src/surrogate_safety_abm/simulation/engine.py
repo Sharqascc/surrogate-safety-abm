@@ -214,12 +214,16 @@ class SimulationEngine:
         # a visible burst at t=0 (16 conflicts in first bucket, then
         # sparse). Minimal pre-pop lets traffic build naturally.
         pre_count = 1
+        self._spawn_times: dict[str, float] = {}
         for _ in range(pre_count):
-            self.agents.append(generate_one_agent(
-                self.city, self._rng, self.intersection, self._spawn_idx))
+            a = generate_one_agent(
+                self.city, self._rng, self.intersection, self._spawn_idx)
+            self.agents.append(a)
+            self._spawn_times[a.agent_id] = 0.0
             self._spawn_idx += 1
 
-        max_dist = max(a.length_m for a in self.intersection.arms.values()) * 1.5
+        max_dist = max(a.length_m for a in self.intersection.arms.values())
+        max_dwell_s = 60.0  # cap; stopped agents can't accumulate past this
         centre = self.intersection.centre
 
         for step in range(total_steps):
@@ -228,12 +232,15 @@ class SimulationEngine:
 
             self.agents = [
                 a for a in self.agents
-                if a.position.distance_to(centre) < max_dist
+                if (a.position.distance_to(centre) < max_dist
+                    and (time_s - self._spawn_times.get(a.agent_id, 0.0)) < max_dwell_s)
             ]
 
             while self._next_arrival_t <= time_s:
-                self.agents.append(generate_one_agent(
-                    self.city, self._rng, self.intersection, self._spawn_idx))
+                a = generate_one_agent(
+                    self.city, self._rng, self.intersection, self._spawn_idx)
+                self.agents.append(a)
+                self._spawn_times[a.agent_id] = time_s
                 self._spawn_idx += 1
                 self._next_arrival_t += interval_s
 
