@@ -1,0 +1,160 @@
+"""Tests for the arrival-process simulation mode.
+
+Protocol rule 1: 3 independent legs must agree on arrival count.
+  leg 1 = unique agent ids in snapshot log (empirical spawns)
+  leg 2 = arrivals_per_hour * duration_s / 3600 (theoretical)
+  leg 3 = distribution over time (no burst, sustained flow)
+"""
+from __future__ import annotations
+
+from collections import Counter
+
+import pytest
+
+from surrogate_safety_abm.config.city_profiles import CITY_PROFILES
+from surrogate_safety_abm.environment import Intersection
+from surrogate_safety_abm.simulation import SimulationConfig, SimulationEngine
+
+
+def _run(v_per_hour: float, duration_s: float = 120.0, dt: float = 0.5,
+         city: str = "vadodara", site: str | None = None):
+    city_profile = CITY_PROFILES[city]
+    if site == "qismat":
+        inter = Intersection.from_osm(
+            "data/intersections/qismat_chowck.graphml",
+            "8499269593", intersection_id="qismat")
+    else:
+        inter = Intersection.four_legged(intersection_id="test")
+    engine = SimulationEngine(
+        city=city_profile, intersection=inter, agents=[],
+        config=SimulationConfig(
+            duration_s=duration_s, time_step_s=dt,
+            arrivals_per_hour=v_per_hour, arrivals_seed=42),
+    )
+    return engine.run()
+
+
+# ── leg 1 vs leg 2: arrival count agreement ─────────────────────────────
+
+@pytest.mark.parametrize("v_per_hour,duration_s", [
+    (600.0, 120.0),
+    (3600.0, 120.0),
+    (7200.0, 60.0),
+])
+def test_arrival_count_three_ways(v_per_hour, duration_s):
+    """Protocol rule 1: empirical spawns ≈ theoretical arrivals."""
+    res = _run(v_per_hour, duration_s, dt=0.5)
+    unique_ids = {s.agent_id for s in res.recorder.snapshots}
+    leg1 = len(unique_ids)
+    leg2 = round(v_per_hour * duration_s / 3600)
+    tolerance = max(5, leg2 * 0.10)
+    assert abs(leg1 - leg2) <= tolerance, (
+        f"leg1={leg1} vs leg2={leg2}, tolerance={tolerance}"
+    )
+
+
+# ── leg 3a: sustained flow at high rate ─────────────────────────────────
+
+@pytest.mark.parametrize("v_per_hour", [2400.0, 3600.0])
+def test_sustained_flow_high_rate(v_per_hour):
+    """At high traffic, every window has conflicts (continuous flow).
+
+    1200 v/hr is excluded — at that rate conflicts are legitimately
+    sparse (one vehicle every 3 s, 15 s windows often have none).
+    This is physical reality, not a burst artifact.
+    """
+    res = _run(v_per_hour, duration_s=120.0, dt=0.5)
+    n_buckets = 8
+    window_s = res.config.duration_s / n_buckets
+    buckets = Counter()
+    for ev in res.recorder.conflicts:
+        buckets[int(ev.time_s // window_s)] += 1
+    populated = sum(1 for b in range(n_buckets) if buckets.get(b, 0) > 0)
+    assert populated == n_buckets, (
+        f"only {populated}/{n_buckets} buckets populated; "
+        f"distribution={dict(buckets)}"
+    )
+
+
+# ── leg 3b: no bucket-0 burst ───────────────────────────────────────────
+
+@pytest.mark.parametrize("v_per_hour", [1200.0, 2400.0])
+def test_no_initial_burst(v_per_hour):
+    """The first time bucket must not dominate — pre-population fix.
+
+    Before the pre_count fix, 20s worth of arrivals were pre-loaded at
+    t=0, producing a burst of ~16 conflicts in bucket 0 and zero later.
+    After: bucket 0 should be comparable to the rest.
+    """
+    res = _run(v_per_hour, duration_s=120.0, dt=0.5)
+    n_buckets = 8
+    window_s = res.config.duration_s / n_buckets
+    buckets = Counter()
+    for ev in res.recorder.conflicts:
+        buckets[int(ev.time_s // window_s)] += 1
+    b0 = buckets.get(0, 0)
+    total = sum(buckets.values())
+    if total == 0:
+        pytest.skip("no conflicts at this rate — cannot assess burst")
+    # bucket 0 must not hold > 50% of all conflicts (was ~75% before fix)
+    assert b0 <= 0.5 * total, (
+        f"bucket 0 = {b0}/{total} ({100*b0/total:.0f}%) — burst not fixed"
+    )
+
+
+# ── sanity ──────────────────────────────────────────────────────────────
+
+def test_higher_arrival_rate_more_conflicts():
+    r_low = _run(1200.0, duration_s=180.0, dt=0.5)
+    r_high = _run(2400.0, duration_s=180.0, dt=0.5)
+    assert len(r_high.recorder.conflicts) > len(r_low.recorder.conflicts)
+
+
+# ── backward compat ─────────────────────────────────────────────────────
+
+def test_closed_population_backward_compatible():
+    """arrivals_per_hour=0 must not spawn agents after t=0."""
+    city_profile = CITY_PROFILES["vadodara"]
+    inter = Intersection.four_legged(intersection_id="test")
+    from surrogate_safety_abm.simulation.scenario import generate_agents
+    agents = list(generate_agents(city_profile, seed=42, n_vehicles=8,
+                                  intersection=inter))
+    engine = SimulationEngine(
+        city=city_profile, intersection=inter, agents=agents,
+        config=SimulationConfig(duration_s=60.0, time_step_s=0.5,
+                                arrivals_per_hour=0.0),
+    )
+    res = engine.run()
+    unique_ids = {s.agent_id for s in res.recorder.snapshots}
+    assert len(unique_ids) == 8
+
+
+# ── calibrate module ────────────────────────────────────────────────────
+
+def test_calibrate_recommend_shape():
+    from surrogate_safety_abm.calibrate import recommend
+    rec = recommend("vadodara", "qismat_chowck", duration_s=3600.0, dwell_s=20.0)
+    assert rec["arrivals_per_hour"] == 4000
+    assert rec["confidence"] == "medium"
+
+
+def test_calibrate_city_fallback():
+    from surrogate_safety_abm.calibrate import recommend
+    rec = recommend("surat", None)
+    assert rec["arrivals_per_hour"] == 5000
+    assert rec["confidence"] == "low"
+
+
+def test_calibrate_unknown_city_raises():
+    from surrogate_safety_abm.calibrate import recommend
+    with pytest.raises(KeyError):
+        recommend("atlantis", "somewhere")
+
+
+def test_calibrate_main_json(capsys):
+    import json
+    from surrogate_safety_abm import calibrate
+    rc = calibrate.main(["--city", "vadodara", "--site", "qismat_chowck", "--json"])
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["arrivals_per_hour"] == 4000

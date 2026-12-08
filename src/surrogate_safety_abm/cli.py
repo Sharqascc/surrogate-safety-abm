@@ -68,6 +68,11 @@ def main(argv: list[str] | None = None) -> int:
         help="use a real OSM intersection as the simulation site",
     )
     parser.add_argument(
+        "--arrivals-per-hour", type=float, default=0.0,
+        help="PCU/hour; 0 = use --vehicle-count closed population. "
+             "If set, engine spawns at this rate and removes exiting vehicles.",
+    )
+    parser.add_argument(
         "--vehicle-count",
         type=int,
         default=None,
@@ -122,7 +127,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         intersection = Intersection.four_legged(intersection_id=args.city)
 
-    if args.vehicle_count is not None:
+    if args.arrivals_per_hour > 0.0:
+        # Arrival process: engine spawns and removes vehicles.
+        # Starting agents list is empty; engine pre-populates.
+        agents: list[Agent] = []
+    elif args.vehicle_count is not None:
         if args.vehicle_count < 1:
             print(
                 f"--vehicle-count must be >= 1, got {args.vehicle_count}",
@@ -144,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         ttc_threshold_s=args.ttc_threshold,
         min_gap_m=args.min_gap,
         intersection_zone_m=args.intersection_zone,
+        arrivals_per_hour=args.arrivals_per_hour,
     )
 
     try:
