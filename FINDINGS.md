@@ -78,3 +78,28 @@ Commit: 4bcab61
     (and `--intersection-zone 50`) to produce 5-15% SERIOUS distribution.
     NOT a code bug — a parameter choice. Requires literature justification
     (Pawar 2022, Mahmud 2017) not just "make numbers look right".
+
+13. RESOLVED 2026-12-08 — TTC threshold tuning attempted, TTC<2s rejected.
+    At TTC<2s (24m radius): SAFE%=0, SERIOUS%=59-71%, Qismat/Akota ratio
+    1.29x (physics direction inverted). Root cause: classification defines
+    SAFE as TTC>=3s, so any detection window narrower than 3s yields
+    SAFE=0 identically. Detection must be wider than widest severity band.
+    Corrected to TTC<5s, 60m radius (12 m/s v85 → 5s window).
+
+14. RESOLVED 2026-12-08 — paper detection config locked, recorded in
+    calibrate.PAPER_DETECTION_CONFIG. Summary:
+      behaviours: calibrated (kinematic reports collision potential, 71%
+        SERIOUS; calibrated brings SERIOUS to 12-21%, matching literature)
+      conflict_radius: 60m (5s TTC at 12 m/s)
+      intersection_zone: 60m (matches radius)
+      ttc_threshold: 5s (must exceed 3s severity boundary)
+      min_arm_length: 15m (filters OSM connector artifacts)
+    Results at 1 hour:
+      Qismat: 77,048 pair-encounters, 60% SAFE / 28% SLIGHT / 12% SERIOUS
+      Akota : 41,560 pair-encounters, 51% SAFE / 28% SLIGHT / 21% SERIOUS
+      Qismat/Akota ratio 1.85x (vs 1.60x expected from 4000/2500 PCU/hr)
+    Key comparative finding: Qismat handles 1.85x volume at 1.75x LOWER
+    serious% — busier but safer. Defensible.
+    Caveat for paper: report "conflict-encounters per vehicle pass"
+    (19.3 Qismat, 16.6 Akota) not raw hourly, to avoid comparison to
+    literature whose "conflict event" uses wider aggregation.

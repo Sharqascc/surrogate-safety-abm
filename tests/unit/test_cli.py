@@ -154,7 +154,8 @@ class TestSitePath:
         calls = []
         class _FakeIntersection:
             @staticmethod
-            def from_osm(graphml, node_id, intersection_id=None):
+            def from_osm(graphml, node_id, intersection_id=None,
+                         min_arm_length_m=5.0):
                 calls.append((_Path(graphml).resolve(), node_id, intersection_id))
                 return _RealIntersection.four_legged(intersection_id=intersection_id)
             @staticmethod
@@ -174,7 +175,8 @@ class TestSitePath:
         calls = []
         class _FakeIntersection:
             @staticmethod
-            def from_osm(graphml, node_id, intersection_id=None):
+            def from_osm(graphml, node_id, intersection_id=None,
+                         min_arm_length_m=5.0):
                 calls.append(node_id)
                 return _RealIntersection.four_legged(intersection_id=intersection_id)
             @staticmethod
