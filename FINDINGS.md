@@ -68,3 +68,13 @@ Commit: 4bcab61
     Report both "conflicts in first wave" and "conflicts per simulated
     hour" separately. Requires observed peak-hour volume data for Qismat
     and Akota for calibration.
+
+12. OPEN 2026-12-08 — detection config under-tuned. With
+    conflict_radius=15m + ttc_threshold=5s, any pair at 20 m/s closing
+    speed has TTC < 1s at detection → always SERIOUS. Observed on 1h
+    kinematic: Qismat 5023 events (84% SERIOUS), Akota 2311 (85%).
+    Standard surrogate safety literature uses 30-100m detection radius
+    to catch conflicts 3-5s before impact. Fix: `--conflict-radius 100`
+    (and `--intersection-zone 50`) to produce 5-15% SERIOUS distribution.
+    NOT a code bug — a parameter choice. Requires literature justification
+    (Pawar 2022, Mahmud 2017) not just "make numbers look right".

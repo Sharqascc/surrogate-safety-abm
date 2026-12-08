@@ -158,3 +158,41 @@ def test_calibrate_main_json(capsys):
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
     assert data["arrivals_per_hour"] == 4000
+
+
+# ── fleet-size + dwell-cap regression (PR #46 fix guards) ──────────────
+
+def test_fleet_size_bounded_by_calibration():
+    """Fleet must stay near calibrate's predicted bound.
+
+    Bug found 2026-12-08 at 1h scale: stopped agents accumulated inside
+    the exit radius indefinitely (fleet 20 → 63 over 60 min). Fixed in
+    PR #46 by max_dwell_s=60 + max_dist=1.0x. This test guards both.
+    """
+    from collections import Counter
+    from surrogate_safety_abm.calibrate import recommend
+
+    res = _run(4000, duration_s=300, dt=0.5)
+    pred = recommend("vadodara", "qismat_chowck",
+                     duration_s=300, dwell_s=20.0)["expected_fleet_size"]
+    per_t = Counter(s.time_s for s in res.recorder.snapshots)
+    max_fleet = max(per_t.values()) if per_t else 0
+    assert max_fleet <= pred * 2.5, (
+        f"fleet too large: {max_fleet} vs predicted {pred} "
+        f"(allowed <= {pred * 2.5:.0f})"
+    )
+
+
+def test_stalled_agents_get_removed():
+    """No agent should remain in sim beyond max_dwell_s=60s."""
+    res = _run(4000, duration_s=300, dt=0.5)
+    first_seen, last_seen = {}, {}
+    for s in res.recorder.snapshots:
+        first_seen.setdefault(s.agent_id, s.time_s)
+        last_seen[s.agent_id] = s.time_s
+    dwells = [last_seen[a] - first_seen[a] for a in first_seen]
+    if not dwells:
+        pytest.skip("no agents in snapshot")
+    assert max(dwells) <= 65.0, (
+        f"agent stayed {max(dwells):.1f}s (max_dwell_s=60, allowance 5s)"
+    )
