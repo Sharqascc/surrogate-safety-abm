@@ -46,3 +46,25 @@ Commit: 4bcab61
     `standard_behaviours()`. Original accepted a city, did `del city`, and
     returned the same stack — docstring lied. Now `cli._resolve_behaviours
     ('standard')` delegates to it (PR #41).
+
+11. OPEN 2026-12-08 — closed-population simulation. `generate_agents()` places
+    all `n_vehicles` at t=0 on the intersection arms, heading inward. None
+    arrive after t=0; none respawn. Empirically on Qismat (50 vehicles,
+    300s): 214 conflict events, but 149 in the first 30s, 214 in the first
+    90s, ZERO in the remaining 210s. Vehicles all leave the 50m radius by
+    t≈150s.
+
+    Implications:
+    - "214 conflicts per 300s" is misleading. 70% of the run is empty.
+    - Conflict rate per hour cannot be extrapolated from a single burst.
+    - The default N=4 (demo agents) and N=50 (arbitrary choice) are not
+      calibrated to observed peak-hour volumes at either study site.
+    - Paper methods must state: "conflict events reported here correspond
+      to the initial convergence wave; they are not a conflicts-per-hour
+      measure."
+
+    Fix (deferred): add `--arrivals-per-hour V` to `cli.py`. Track vehicles
+    exiting the scene; spawn replacements at intervals derived from V.
+    Report both "conflicts in first wave" and "conflicts per simulated
+    hour" separately. Requires observed peak-hour volume data for Qismat
+    and Akota for calibration.
