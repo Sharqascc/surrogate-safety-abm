@@ -101,6 +101,10 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print resolved config and exit without simulating",
     )
+    parser.add_argument(
+        "--min-arm-length", type=float, default=5.0,
+        help="filter OSM arms shorter than N metres (filters connector nodes)",
+    )
     args = parser.parse_args(argv)
 
     city = CITY_PROFILES[args.city]
@@ -122,7 +126,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         graphml = manifest_path.parent / f"{args.site}.graphml"
         intersection = Intersection.from_osm(
-            graphml, manifest[args.site]["node_id"], intersection_id=args.site
+            graphml, manifest[args.site]["node_id"], intersection_id=args.site,
+            min_arm_length_m=args.min_arm_length,
         )
     else:
         intersection = Intersection.four_legged(intersection_id=args.city)

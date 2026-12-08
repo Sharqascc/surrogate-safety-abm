@@ -51,6 +51,30 @@ REFERENCE_VOLUMES: dict[tuple[str, str], dict] = {
 }
 
 
+# Paper config derived from the tuning session (2026-12-08).
+# Justification for each parameter documented inline; must be cited in Methods.
+PAPER_DETECTION_CONFIG = {
+    "conflict_radius_m": 60.0,
+    "_radius_rationale": "60 m / 12 m/s (Vadodara v85) = 5.0 s TTC window. "
+                         "Must exceed SLIGHT threshold (3 s) so SAFE class "
+                         "is non-empty. Standard range 30-100 m (Pawar 2022).",
+    "intersection_zone_m": 60.0,
+    "_zone_rationale": "matches radius so zone filter doesn't truncate detection",
+    "ttc_threshold_s": 5.0,
+    "_ttc_rationale": "5 s window includes SAFE band (3-5 s); narrower windows "
+                      "yield SAFE=0 which is inconsistent with the protocol.",
+    "min_arm_length_m": 15.0,
+    "_arm_rationale": "filters OSM connector nodes below 15 m; Qismat & Akota "
+                      "both have <10 m artifact arms that place vehicles at centre.",
+    "behaviours": "calibrated",
+    "_behaviours_rationale": "kinematic mode reports collision potential (71% "
+                             "SERIOUS); calibrated braking brings SERIOUS to "
+                             "12-21%, matching literature range. Caveat: "
+                             "braking thresholds (2.0s/1.0s) are literature-derived, "
+                             "not field-calibrated (see FINDINGS #9).",
+}
+
+
 def _lookup(city: str, site: str | None) -> dict:
     """Resolve the reference volume for (city, site), falling back to city mean."""
     if site and (city, site) in REFERENCE_VOLUMES:
