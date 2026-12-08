@@ -41,6 +41,7 @@ Commands:
   metrics     Compute TTC/PET/DRAC accuracy metrics
   analyse     Summarise / classify / collapse / fit a single conflicts CSV
   status      Report commands, validation, dead code, dead config
+  calibrate   Recommend arrivals-per-hour for a study site
   release     Commit, push, open PR, wait for checks, merge
 
 Global flags (consumed anywhere):
@@ -57,7 +58,7 @@ def __getattr__(name: str):
     `main.cli`, `main.metrics_cli`, `main.release` are resolved only on
     access, keeping `import main` cheap and numpy-free.
     """
-    if name in ("cli", "metrics_cli", "release", "analyse", "status"):
+    if name in ("cli", "metrics_cli", "release", "analyse", "status", "calibrate"):
         mod = importlib.import_module(f"surrogate_safety_abm.{name}")
         globals()[name] = mod  # cache: subsequent access is a plain attribute hit
         return mod
@@ -98,6 +99,11 @@ def _cmd_analyse(rest: list[str], no_install: bool) -> int:
     return analyse.main(rest)
 
 
+def _cmd_calibrate(rest: list[str], no_install: bool) -> int:
+    from surrogate_safety_abm import calibrate
+    return calibrate.main(rest)
+
+
 def _cmd_status(rest: list[str], no_install: bool) -> int:
     from surrogate_safety_abm import status
     return status.main(rest)
@@ -116,6 +122,7 @@ _COMMANDS = {
     "release":  _cmd_release,
     "analyse":  _cmd_analyse,
     "status":   _cmd_status,
+    "calibrate": _cmd_calibrate,
 }
 
 

@@ -52,6 +52,8 @@ class SimulationConfig:
     ttc_threshold_s: float = DEFAULT_TTC_THRESHOLD_S
     min_gap_m: float = DEFAULT_MIN_GAP_M
     intersection_zone_m: float = 10.0
+    arrivals_per_hour: float = 0.0   # 0 = closed population
+    arrivals_seed: int = 42
     min_speed_mps: float = 1.4
 
     def __post_init__(self) -> None:
@@ -116,6 +118,10 @@ class SimulationEngine:
         ids = [a.agent_id for a in self.agents]
         if len(ids) != len(set(ids)):
             raise ValueError("agent_id values must be unique")
+        import numpy as _np
+        self._rng = _np.random.default_rng(self.config.arrivals_seed)
+        self._spawn_idx = len(self.agents)
+        self._next_arrival_t = 0.0
 
     def _step_agents(self, dt: float) -> None:
         for behaviour in self.behaviours:
@@ -165,18 +171,16 @@ class SimulationEngine:
                 )
 
     def run(self) -> SimulationResult:
-        """Run the simulation to completion and return the recorded result."""
+        """Run to completion; closed-population or arrival-process per config."""
         dt = self.config.time_step_s
         total_steps = round(self.config.duration_s / dt)
         warmup_steps = round(self.config.warm_up_s / dt)
-
         recorder = Recorder()
-        for step in range(total_steps):
-            time_s = (step + 1) * dt
-            self._step_agents(dt)
-            if step >= warmup_steps:
-                recorder.record_step(time_s, self.agents)
-                self._detect_conflicts(time_s, recorder)
+
+        if self.config.arrivals_per_hour > 0:
+            self._run_with_arrivals(recorder, dt, total_steps, warmup_steps)
+        else:
+            self._run_closed_population(recorder, dt, total_steps, warmup_steps)
 
         return SimulationResult(
             config=self.config,
@@ -185,3 +189,55 @@ class SimulationEngine:
             recorder=recorder,
             steps_completed=total_steps,
         )
+
+    def _run_closed_population(self, recorder, dt, total_steps, warmup_steps):
+        """All agents present at t=0; none arrive after (backward compat)."""
+        for step in range(total_steps):
+            time_s = (step + 1) * dt
+            self._step_agents(dt)
+            if step >= warmup_steps:
+                recorder.record_step(time_s, self.agents)
+                self._detect_conflicts(time_s, recorder)
+
+    def _run_with_arrivals(self, recorder, dt, total_steps, warmup_steps):
+        """Arrival process: vehicles enter at rate arrivals_per_hour.
+
+        Deterministic spacing (one every 3600/V seconds). Vehicles leaving
+        the intersection region are removed; new arrivals spawn on the arms
+        heading inward. Fleet size reflects dwell time and rate.
+        """
+        from surrogate_safety_abm.simulation.scenario import generate_one_agent
+
+        interval_s = 3600.0 / self.config.arrivals_per_hour
+        # Minimal pre-population: 1 vehicle to avoid empty t=0.
+        # Prior version pre-loaded 20s worth of arrivals, which created
+        # a visible burst at t=0 (16 conflicts in first bucket, then
+        # sparse). Minimal pre-pop lets traffic build naturally.
+        pre_count = 1
+        for _ in range(pre_count):
+            self.agents.append(generate_one_agent(
+                self.city, self._rng, self.intersection, self._spawn_idx))
+            self._spawn_idx += 1
+
+        max_dist = max(a.length_m for a in self.intersection.arms.values()) * 1.5
+        centre = self.intersection.centre
+
+        for step in range(total_steps):
+            time_s = (step + 1) * dt
+            self._step_agents(dt)
+
+            self.agents = [
+                a for a in self.agents
+                if a.position.distance_to(centre) < max_dist
+            ]
+
+            while self._next_arrival_t <= time_s:
+                self.agents.append(generate_one_agent(
+                    self.city, self._rng, self.intersection, self._spawn_idx))
+                self._spawn_idx += 1
+                self._next_arrival_t += interval_s
+
+            if step >= warmup_steps:
+                recorder.record_step(time_s, self.agents)
+                self._detect_conflicts(time_s, recorder)
+
