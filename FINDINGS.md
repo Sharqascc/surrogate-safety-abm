@@ -103,3 +103,15 @@ Commit: 4bcab61
     Caveat for paper: report "conflict-encounters per vehicle pass"
     (19.3 Qismat, 16.6 Akota) not raw hourly, to avoid comparison to
     literature whose "conflict event" uses wider aggregation.
+
+5. RESOLVED 2026-12-09 — PET (compute_pet) is validated and exported but not
+   wired into the engine. Verified: 0 references in engine.py/recorder.py;
+   ConflictEvent has no pet_s field; CSV has no pet_s column. This is a
+   deliberate scope decision, not an oversight: PET requires zone-crossing
+   state (entry/exit times per agent) which the engine doesn't track.
+   Methods should state: "TTC and DRAC are computed for every conflict
+   event. PET is implemented and validated (compute_pet) but not applied
+   to the results reported here." Aligns with Pawar 2022 (TTC+DRAC primary).
+   If PET is needed in a future revision: track zone_entry_times and
+   zone_exit_times per agent, add PETEvent type, add pet_s column to CSV
+   or write to separate output. Estimated 3-4 hours.
