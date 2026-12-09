@@ -77,7 +77,7 @@ def test_pet_threshold_filters():
     assert len(loose.recorder.pet_events) >= len(tight.recorder.pet_events)
 
 def test_pet_csv_and_analyse(tmp_path):
-    R = Path("/content/surrogate-safety-abm")
+    R = Path(__file__).resolve().parents[2]  # tests/unit/... → repo root
     env = {**os.environ, "PYTHONPATH": f"{R}/src:{R}"}
     out = tmp_path / "conflicts.csv"
     r = subprocess.run([sys.executable, "-m", "surrogate_safety_abm.main",
