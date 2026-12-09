@@ -96,8 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-gap", type=float, default=2.0)
     parser.add_argument("--intersection-zone", type=float, default=10.0)
     parser.add_argument("--pet-threshold", type=float, default=5.0)
-    parser.add_argument("--pet-zone", type=float, default=2.0,
-                        help="PET conflict radius in metres around junction centre")
+    parser.add_argument("--pet-zone", type=float, default=15.0)
     parser.add_argument("--no-pet", action="store_true")
     parser.add_argument("--out", type=Path, default=Path("output/conflicts.csv"))
     parser.add_argument(
@@ -165,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         arrivals_per_hour=args.arrivals_per_hour,
         pet_enabled=not args.no_pet,
         pet_threshold_s=args.pet_threshold,
-        pet_conflict_radius_m=args.pet_zone,
+        pet_zone_m=args.pet_zone,
     )
 
     try:
