@@ -129,7 +129,7 @@ class SimulationEngine:
         self._rng = _np.random.default_rng(self.config.arrivals_seed)
         self._spawn_idx = len(self.agents)
         self._next_arrival_t = 0.0
-        self._pet_last_exit: tuple[float, str] | None = None
+        self._pet_last_exit: tuple[float, str, str] | None = None
         self._pet_inside: dict[str, bool] = {}
 
     def _step_agents(self, dt: float) -> None:
@@ -138,27 +138,45 @@ class SimulationEngine:
         for agent in self.agents:
             agent.step(dt)
 
+    @staticmethod
+    def _pet_arm(px: float, py: float, cx: float, cy: float) -> str:
+        dx, dy = px - cx, py - cy
+        if abs(dx) >= abs(dy):
+            return "E" if dx > 0 else "W"
+        return "N" if dy > 0 else "S"
+
     def _detect_pet(self, time_s: float, recorder: Recorder) -> None:
-        """Detect Post-Encroachment Time events at the conflict zone."""
+        """PET: A exits the conflict zone, B enters on a crossing path.
+
+        Excludes following-vehicle pairs (exit arm == opposite of entry arm)
+        and sub-timestep artifacts (pet < 2*dt).
+        """
         if not self.config.pet_enabled or self.config.pet_zone_m <= 0.0:
             return
         from surrogate_safety_abm.simulation.recorder import PETEvent
+        _OPP = {"N": "S", "S": "N", "E": "W", "W": "E"}
         cx = self.intersection.centre.x
         cy = self.intersection.centre.y
         zone = self.config.pet_zone_m
+        dt_floor = 2.0 * self.config.time_step_s
         for a in self.agents:
             inside = abs(a.position.x - cx) <= zone and abs(a.position.y - cy) <= zone
             was_inside = self._pet_inside.get(a.agent_id, False)
             if inside and not was_inside:
                 if self._pet_last_exit is not None:
-                    exit_t, exit_agent = self._pet_last_exit
+                    exit_t, exit_agent, exit_arm = self._pet_last_exit
+                    entry_arm = self._pet_arm(a.position.x, a.position.y, cx, cy)
                     pet = time_s - exit_t
-                    if 0.0 < pet <= self.config.pet_threshold_s and exit_agent != a.agent_id:
+                    if (pet >= dt_floor
+                            and pet <= self.config.pet_threshold_s
+                            and exit_agent != a.agent_id
+                            and exit_arm != _OPP[entry_arm]):
                         recorder.record_pet(PETEvent(
                             time_s=time_s, agent_a=exit_agent,
                             agent_b=a.agent_id, pet_s=pet))
             elif not inside and was_inside:
-                self._pet_last_exit = (time_s, a.agent_id)
+                self._pet_last_exit = (time_s, a.agent_id,
+                                       self._pet_arm(a.position.x, a.position.y, cx, cy))
             self._pet_inside[a.agent_id] = inside
 
     def _detect_conflicts(self, time_s: float, recorder: Recorder) -> None:
