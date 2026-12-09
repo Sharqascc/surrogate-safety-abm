@@ -95,6 +95,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ttc-threshold", type=float, default=5.0)
     parser.add_argument("--min-gap", type=float, default=2.0)
     parser.add_argument("--intersection-zone", type=float, default=10.0)
+    parser.add_argument("--pet-threshold", type=float, default=5.0)
+    parser.add_argument("--pet-zone", type=float, default=15.0)
+    parser.add_argument("--no-pet", action="store_true")
     parser.add_argument("--out", type=Path, default=Path("output/conflicts.csv"))
     parser.add_argument(
         "--dry-run",
@@ -159,6 +162,9 @@ def main(argv: list[str] | None = None) -> int:
         min_gap_m=args.min_gap,
         intersection_zone_m=args.intersection_zone,
         arrivals_per_hour=args.arrivals_per_hour,
+        pet_enabled=not args.no_pet,
+        pet_threshold_s=args.pet_threshold,
+        pet_zone_m=args.pet_zone,
     )
 
     try:
@@ -203,8 +209,19 @@ def main(argv: list[str] | None = None) -> int:
                 ]
             )
 
+    pet_path = None
+    if config.pet_enabled and result.recorder.pet_events:
+        pet_path = args.out.with_name(args.out.stem + "_pet.csv")
+        with pet_path.open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["time_s", "agent_a", "agent_b", "pet_s"])
+            for ev in result.recorder.pet_events:
+                w.writerow([ev.time_s, ev.agent_a, ev.agent_b, ev.pet_s])
+
     print(f"Simulation complete: {result.steps_completed} steps")
     print(f"  Conflict events: {len(result.recorder.conflicts)}")
+    if config.pet_enabled:
+        print(f"  PET events:      {len(result.recorder.pet_events)}")
     print(f"  Snapshots:       {len(result.recorder.snapshots)}")
     print(f"  Output:          {args.out}")
     return 0

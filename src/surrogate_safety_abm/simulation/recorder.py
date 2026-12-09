@@ -40,12 +40,23 @@ class ConflictEvent:
     distance_m: float
 
 
+@dataclass(frozen=True, slots=True)
+class PETEvent:
+    """Post-Encroachment Time event at the intersection conflict zone."""
+
+    time_s: float
+    agent_a: str
+    agent_b: str
+    pet_s: float
+
+
 @dataclass
 class Recorder:
     """Accumulates agent snapshots and detected conflict events."""
 
     snapshots: list[AgentSnapshot] = field(default_factory=list)
     conflicts: list[ConflictEvent] = field(default_factory=list)
+    pet_events: list[PETEvent] = field(default_factory=list)
 
     def record_step(self, time_s: float, agents: list[Agent]) -> None:
         """Append one snapshot per agent at time ``time_s``."""
@@ -63,6 +74,10 @@ class Recorder:
     def record_conflict(self, event: ConflictEvent) -> None:
         """Append a conflict event."""
         self.conflicts.append(event)
+
+    def record_pet(self, event: PETEvent) -> None:
+        """Append a PET event."""
+        self.pet_events.append(event)
 
     def trajectory(self, agent_id: str) -> list[AgentSnapshot]:
         """Return all snapshots for the given agent in time order."""

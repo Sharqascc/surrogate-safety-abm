@@ -54,6 +54,9 @@ class SimulationConfig:
     intersection_zone_m: float = 10.0
     arrivals_per_hour: float = 0.0   # 0 = closed population
     arrivals_seed: int = 42
+    pet_enabled: bool = True
+    pet_threshold_s: float = 5.0
+    pet_zone_m: float = 15.0
     min_speed_mps: float = 1.4
 
     def __post_init__(self) -> None:
@@ -72,6 +75,10 @@ class SimulationConfig:
             raise ValueError("ttc_threshold_s must be positive")
         if self.min_gap_m < 0.0:
             raise ValueError("min_gap_m must be non-negative")
+        if self.pet_threshold_s <= 0.0:
+            raise ValueError("pet_threshold_s must be positive")
+        if self.pet_zone_m < 0.0:
+            raise ValueError("pet_zone_m must be non-negative")
         if self.min_speed_mps < 0.0:
             raise ValueError("min_speed_mps must be non-negative")
         if self.intersection_zone_m <= 0.0:
@@ -122,12 +129,37 @@ class SimulationEngine:
         self._rng = _np.random.default_rng(self.config.arrivals_seed)
         self._spawn_idx = len(self.agents)
         self._next_arrival_t = 0.0
+        self._pet_last_exit: tuple[float, str] | None = None
+        self._pet_inside: dict[str, bool] = {}
 
     def _step_agents(self, dt: float) -> None:
         for behaviour in self.behaviours:
             behaviour.apply(self.agents, self.intersection, dt)
         for agent in self.agents:
             agent.step(dt)
+
+    def _detect_pet(self, time_s: float, recorder: Recorder) -> None:
+        """Detect Post-Encroachment Time events at the conflict zone."""
+        if not self.config.pet_enabled or self.config.pet_zone_m <= 0.0:
+            return
+        from surrogate_safety_abm.simulation.recorder import PETEvent
+        cx = self.intersection.centre.x
+        cy = self.intersection.centre.y
+        zone = self.config.pet_zone_m
+        for a in self.agents:
+            inside = abs(a.position.x - cx) <= zone and abs(a.position.y - cy) <= zone
+            was_inside = self._pet_inside.get(a.agent_id, False)
+            if inside and not was_inside:
+                if self._pet_last_exit is not None:
+                    exit_t, exit_agent = self._pet_last_exit
+                    pet = time_s - exit_t
+                    if 0.0 < pet <= self.config.pet_threshold_s and exit_agent != a.agent_id:
+                        recorder.record_pet(PETEvent(
+                            time_s=time_s, agent_a=exit_agent,
+                            agent_b=a.agent_id, pet_s=pet))
+            elif not inside and was_inside:
+                self._pet_last_exit = (time_s, a.agent_id)
+            self._pet_inside[a.agent_id] = inside
 
     def _detect_conflicts(self, time_s: float, recorder: Recorder) -> None:
         n = len(self.agents)
@@ -198,6 +230,7 @@ class SimulationEngine:
             if step >= warmup_steps:
                 recorder.record_step(time_s, self.agents)
                 self._detect_conflicts(time_s, recorder)
+                self._detect_pet(time_s, recorder)
 
     def _run_with_arrivals(self, recorder, dt, total_steps, warmup_steps):
         """Arrival process: vehicles enter at rate arrivals_per_hour.
@@ -247,4 +280,5 @@ class SimulationEngine:
             if step >= warmup_steps:
                 recorder.record_step(time_s, self.agents)
                 self._detect_conflicts(time_s, recorder)
+                self._detect_pet(time_s, recorder)
 
