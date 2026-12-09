@@ -202,6 +202,7 @@ class TestConflictCsvWrite:
             conflicts = [ConflictEvent(time_s=1.0, agent_a="a", agent_b="b",
                                        ttc_s=2.5, drac_ms2=4.5, distance_m=5.0)]
             snapshots = []
+            pet_events = []
         class _Res:
             steps_completed = 10
             recorder = _Rec()
