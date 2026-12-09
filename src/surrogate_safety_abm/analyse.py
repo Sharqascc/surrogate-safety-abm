@@ -106,6 +106,56 @@ def _mode_gpd(events, threshold: float):
             "scale": fit.scale, "n_exceedances": fit.n_exceedances}
 
 
+_PET_REQUIRED_COLS = ("time_s", "agent_a", "agent_b", "pet_s")
+
+
+def _read_pet_events(path: Path):
+    from surrogate_safety_abm.simulation.recorder import PETEvent
+    if not path.exists():
+        raise _AnalyseError(f"file not found: {path}")
+    with path.open() as f:
+        reader = csv.DictReader(f)
+        if reader.fieldnames is None:
+            raise _AnalyseError(f"empty CSV: {path}")
+        missing = set(_PET_REQUIRED_COLS) - set(reader.fieldnames)
+        if missing:
+            raise _AnalyseError(f"missing columns in {path}: {sorted(missing)}")
+        events = []
+        for i, row in enumerate(reader, start=2):
+            try:
+                events.append(PETEvent(
+                    time_s=float(row["time_s"]),
+                    agent_a=row["agent_a"],
+                    agent_b=row["agent_b"],
+                    pet_s=float(row["pet_s"]),
+                ))
+            except (ValueError, KeyError) as e:
+                raise _AnalyseError(f"bad row at {path}:{i}: {e}") from None
+    return events
+
+
+def _mode_pet(pet_events) -> dict:
+    import statistics
+    pets = sorted(e.pet_s for e in pet_events)
+    n = len(pets)
+    if n == 0:
+        return {"n_events": 0, "pet_stats": {}, "below_thresholds": {}}
+    def _q(q):
+        return pets[min(int(q * n), n - 1)]
+    return {
+        "n_events": n,
+        "pet_stats": {
+            "min": pets[0], "p10": _q(0.10), "median": statistics.median(pets),
+            "mean": statistics.mean(pets), "p90": _q(0.90), "max": pets[-1],
+        },
+        "below_thresholds": {
+            "critical_1_5s": sum(1 for p in pets if p < 1.5),
+            "warning_3_0s": sum(1 for p in pets if p < 3.0),
+        },
+        "unique_pairs": len({(e.agent_a, e.agent_b) for e in pet_events}),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="surrogate-safety analyse",
@@ -113,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--csv", type=Path, required=True,
                    help="conflicts CSV produced by `simulate`")
-    p.add_argument("--mode", choices=("descriptive", "severity", "episodes", "gpd"),
+    p.add_argument("--mode", choices=("descriptive", "severity", "episodes", "gpd", "pet"),
                    required=True)
     p.add_argument("--max-gap-s", type=float, default=0.5,
                    help="episodes mode: gap (s) used to join events into one episode")
@@ -121,6 +171,27 @@ def main(argv: list[str] | None = None) -> int:
                    help="gpd mode: TTC threshold (s); values below are the tail")
     p.add_argument("--out", type=Path, required=True, help="output JSON path")
     args = p.parse_args(argv)
+
+    if args.mode == "pet":
+        try:
+            pet_events = _read_pet_events(args.csv)
+        except _AnalyseError as e:
+            print(str(e), file=sys.stderr)
+            return 1
+        if not pet_events:
+            print(f"no PET events in {args.csv}", file=sys.stderr)
+            return 1
+        result = _mode_pet(pet_events)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(result, indent=2))
+        print(f"wrote {args.out}")
+        print(f"  n_events    : {result['n_events']}")
+        print(f"  unique_pairs: {result['unique_pairs']}")
+        for k, v in result["pet_stats"].items():
+            print(f"    {k:>8}: {v:.3f} s")
+        for k, v in result["below_thresholds"].items():
+            print(f"    {k:>15}: {v}")
+        return 0
 
     try:
         events = _read_events(args.csv)
