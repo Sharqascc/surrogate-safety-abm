@@ -134,15 +134,20 @@ def _read_pet_events(path: Path):
     return events
 
 
-def _mode_pet(pet_events) -> dict:
+def _mode_pet(pet_events, thresholds=(1.5,), arrivals_per_hour=None, duration_s=None):
     import statistics
     pets = sorted(e.pet_s for e in pet_events)
     n = len(pets)
     if n == 0:
-        return {"n_events": 0, "pet_stats": {}, "below_thresholds": {}}
+        return {"n_events": 0, "pet_stats": {}, "below_thresholds": {},
+                "by_threshold": {}, "unique_pairs": 0}
     def _q(q):
         return pets[min(int(q * n), n - 1)]
-    return {
+    by_threshold = {}
+    for th in thresholds:
+        c = sum(1 for p in pets if p < th)
+        by_threshold[f"lt_{th}s"] = {"count": c, "pct": 100.0 * c / n}
+    result = {
         "n_events": n,
         "pet_stats": {
             "min": pets[0], "p10": _q(0.10), "median": statistics.median(pets),
@@ -152,8 +157,14 @@ def _mode_pet(pet_events) -> dict:
             "critical_1_5s": sum(1 for p in pets if p < 1.5),
             "warning_3_0s": sum(1 for p in pets if p < 3.0),
         },
+        "by_threshold": by_threshold,
         "unique_pairs": len({(e.agent_a, e.agent_b) for e in pet_events}),
     }
+    if arrivals_per_hour is not None and duration_s is not None and duration_s > 0:
+        entering = arrivals_per_hour * duration_s / 3600.0
+        if entering > 0:
+            result["per_1000_entering"] = 1000.0 * n / entering
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -169,6 +180,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="episodes mode: gap (s) used to join events into one episode")
     p.add_argument("--gpd-threshold", type=float, default=1.0,
                    help="gpd mode: TTC threshold (s); values below are the tail")
+    p.add_argument("--thresholds", type=str, default="1.5",
+                   help="Comma-separated PET thresholds for by_threshold")
+    p.add_argument("--arrivals-per-hour", type=float, default=None,
+                   help="For per-1,000-entering rate; omit to skip")
+    p.add_argument("--duration", type=float, default=None,
+                   help="Duration (s); inferred from CSV if omitted")
     p.add_argument("--out", type=Path, required=True, help="output JSON path")
     args = p.parse_args(argv)
 
@@ -181,7 +198,15 @@ def main(argv: list[str] | None = None) -> int:
         if not pet_events:
             print(f"no PET events in {args.csv}", file=sys.stderr)
             return 1
-        result = _mode_pet(pet_events)
+        thresholds = tuple(float(x) for x in args.thresholds.split(","))
+        _duration = args.duration
+        if _duration is None:
+            with args.csv.open() as _f:
+                _times = [float(r["time_s"]) for r in csv.DictReader(_f)]
+            _duration = (max(_times) + 0.1) if _times else None
+        result = _mode_pet(pet_events, thresholds=thresholds,
+                           arrivals_per_hour=args.arrivals_per_hour,
+                           duration_s=_duration)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, indent=2))
         print(f"wrote {args.out}")
