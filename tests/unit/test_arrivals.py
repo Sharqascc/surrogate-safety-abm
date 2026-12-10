@@ -157,7 +157,22 @@ def test_calibrate_main_json(capsys):
     rc = calibrate.main(["--city", "vadodara", "--site", "qismat_chowck", "--json"])
     assert rc == 0
     data = json.loads(capsys.readouterr().out)
+    # Default: reference PCU/h divided by avg PCU/vehicle (1.125) → 3556
+    assert data["arrivals_per_hour"] == 3556
+    assert data["pcu_per_hour"] == 4000
+    assert abs(data["avg_pcu"] - 1.125) < 0.001
+
+
+def test_calibrate_main_raw_pcu(capsys):
+    """--raw-pcu returns reference PCU/h without vehicle conversion."""
+    import json
+    from surrogate_safety_abm import calibrate
+    rc = calibrate.main(["--city", "vadodara", "--site", "qismat_chowck",
+                         "--raw-pcu", "--json"])
+    assert rc == 0
+    data = json.loads(capsys.readouterr().out)
     assert data["arrivals_per_hour"] == 4000
+    assert "avg_pcu" not in data
 
 
 # ── fleet-size + dwell-cap regression (PR #46 fix guards) ──────────────

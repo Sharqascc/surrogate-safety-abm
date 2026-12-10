@@ -84,6 +84,20 @@ def _lookup(city: str, site: str | None) -> dict:
     raise KeyError(f"no reference volume for city={city!r} site={site!r}")
 
 
+def _avg_pcu(city: str) -> float:
+    """Average PCU per vehicle for a city's composition mix.
+
+    Vadodara mix (2W .45, 3W .10, car .30, HGV .10, bus .05) with PCU
+    factors (.5, 1.5, 1.0, 3.0, 3.0) gives 1.125. Used to convert
+    reference PCU/h volumes to vehicle counts.
+    """
+    from surrogate_safety_abm.agents.vehicle import VEHICLE_PCU
+    from surrogate_safety_abm.config.city_profiles import CITY_PROFILES
+    profile = CITY_PROFILES[city]
+    return sum(share * VEHICLE_PCU[vt]
+               for vt, share in profile.pcu_composition.items())
+
+
 def recommend(
     city: str,
     site: str | None,
@@ -121,6 +135,27 @@ def recommend(
     }
 
 
+def recommend_vehicles(
+    city: str,
+    site: str | None,
+    duration_s: float = 3600.0,
+    dwell_s: float = 20.0,
+) -> dict:
+    """recommend() but returning vehicle arrivals/h instead of PCU/h.
+
+    Uses the city's ``pcu_composition`` and ``VEHICLE_PCU`` to compute
+    average PCU per vehicle (Vadodara: 1.125), then divides the
+    reference PCU/h by this factor. ``simulate --calibrated`` uses this
+    so spawned vehicles match the published PCU target.
+    """
+    rec = recommend(city, site, duration_s, dwell_s)
+    avg = _avg_pcu(city)
+    rec["pcu_per_hour"] = rec["arrivals_per_hour"]
+    rec["avg_pcu"] = round(avg, 3)
+    rec["arrivals_per_hour"] = round(rec["arrivals_per_hour"] / avg)
+    return rec
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="surrogate-safety calibrate",
@@ -134,11 +169,16 @@ def main(argv: list[str] | None = None) -> int:
                     help="simulated duration in seconds (default 3600)")
     ap.add_argument("--dwell", type=float, default=20.0,
                     help="approx time in intersection region (s, default 20)")
+    ap.add_argument("--raw-pcu", action="store_true",
+                    help="Return arrivals as PCU/h (no vehicle conversion)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
     try:
-        rec = recommend(args.city, args.site, args.duration, args.dwell)
+        if args.raw_pcu:
+            rec = recommend(args.city, args.site, args.duration, args.dwell)
+        else:
+            rec = recommend_vehicles(args.city, args.site, args.duration, args.dwell)
     except KeyError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -72,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
         help="PCU/hour; 0 = use --vehicle-count closed population. "
              "If set, engine spawns at this rate and removes exiting vehicles.",
     )
+    parser.add_argument("--calibrated", action="store_true",
+                        help="auto-set arrivals from calibrate.recommend_vehicles()")
     parser.add_argument(
         "--vehicle-count",
         type=int,
@@ -110,6 +112,13 @@ def main(argv: list[str] | None = None) -> int:
         help="filter OSM arms shorter than N metres (filters connector nodes)",
     )
     args = parser.parse_args(argv)
+
+    if getattr(args, "calibrated", False):
+        from surrogate_safety_abm.calibrate import recommend_vehicles
+        _rec = recommend_vehicles(args.city, args.site, args.duration)
+        args.arrivals_per_hour = _rec["arrivals_per_hour"]
+        print(f"calibrated: {_rec['pcu_per_hour']} PCU/h "
+              f"÷ {_rec['avg_pcu']} avg PCU → {_rec['arrivals_per_hour']} veh/h")
 
     city = CITY_PROFILES[args.city]
     if args.site is not None:
