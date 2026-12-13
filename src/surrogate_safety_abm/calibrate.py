@@ -69,7 +69,7 @@ PAPER_DETECTION_CONFIG = {
     "behaviours": "calibrated",
     "_behaviours_rationale": "kinematic mode reports collision potential (71% "
                              "SERIOUS); calibrated braking brings SERIOUS to "
-                             "12-21%, matching literature range. Caveat: "
+                             "21-28%, matching literature range. Caveat: "
                              "braking thresholds (2.0s/1.0s) are literature-derived, "
                              "not field-calibrated (see FINDINGS #9).",
 }
