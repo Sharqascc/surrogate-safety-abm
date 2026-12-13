@@ -29,11 +29,93 @@ import os
 import statistics
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
 _METRICS = ("conflicts", "serious_pct", "pet_events",
             "pet_median", "pet_critical_pct", "per_1k")
+
+
+def _fmt_duration(seconds) -> str:
+    """Format seconds as '45s' / '2m05s' / '1h02m05s'. None/negative -> '0s'."""
+    if seconds is None or seconds < 0:
+        return "0s"
+    s = int(round(seconds))
+    if s < 60:
+        return f"{s}s"
+    m, s = divmod(s, 60)
+    if m < 60:
+        return f"{m}m{s:02d}s"
+    h, m = divmod(m, 60)
+    return f"{h}h{m:02d}m{s:02d}s"
+
+
+def _progress_bar(filled: int, total: int, width: int = 30) -> str:
+    """ASCII bar of fixed length `width`. total<=0 -> all empty."""
+    if total <= 0:
+        return "░" * width
+    filled = max(0, min(filled, total))
+    n = int(width * filled / total)
+    return "█" * n + "░" * (width - n)
+
+
+class _Progress:
+    """Track fresh / cached / failed across a sensitivity run.
+
+    Invariant: processed == fresh + cached + failed. Any `bump()` that
+    would break this raises RuntimeError (never silently drifts).
+    """
+    def __init__(self, total: int, enabled: bool = True):
+        self.total = total
+        self.fresh = 0
+        self.cached = 0
+        self.failed = 0
+        self.processed = 0
+        self.fresh_elapsed = 0.0
+        self.start = time.monotonic()
+        self.enabled = enabled
+
+    def bump(self, kind: str, per_run_s: float = 0.0) -> None:
+        if kind == "fresh":
+            self.fresh += 1
+            self.fresh_elapsed += per_run_s
+        elif kind == "cached":
+            self.cached += 1
+        elif kind == "failed":
+            self.failed += 1
+        else:
+            raise ValueError(f"unknown kind: {kind!r}")
+        self.processed += 1
+        if self.processed != self.fresh + self.cached + self.failed:
+            raise RuntimeError("progress invariant broken")
+
+    def pct(self) -> float:
+        if self.total <= 0:
+            return 0.0
+        return 100.0 * self.processed / self.total
+
+    def eta_s(self):
+        """Upper-bound ETA: assumes all remaining runs are fresh."""
+        if self.fresh == 0:
+            return None
+        avg = self.fresh_elapsed / self.fresh
+        remaining = max(0, self.total - self.processed)
+        return avg * remaining
+
+    def elapsed_s(self) -> float:
+        return time.monotonic() - self.start
+
+    def line(self) -> str:
+        if not self.enabled:
+            return ""
+        bar = _progress_bar(self.processed, self.total)
+        eta = self.eta_s()
+        eta_s = _fmt_duration(eta) if eta is not None else "?"
+        return (f"  ── {self.processed}/{self.total} ({self.pct():5.1f}%) "
+                f"fresh={self.fresh} cached={self.cached} failed={self.failed} | "
+                f"elapsed {_fmt_duration(self.elapsed_s())} | ETA(max) {eta_s} | {bar}")
+
 
 
 def _parse_seeds(spec: str) -> list[int]:
@@ -180,6 +262,8 @@ def main(argv=None) -> int:
     ap.add_argument("--paper-seed", type=int, default=42)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--no-resume", action="store_true")
+    ap.add_argument("--no-progress", action="store_true",
+                    help="suppress per-run lines and progress bar (summary still prints)")
     args = ap.parse_args(argv)
 
     if len(args.sites) != len(args.arrivals_per_hour):
@@ -193,29 +277,72 @@ def main(argv=None) -> int:
     repo_root = _find_repo_root()
 
     per_site: dict[str, list[dict]] = {s: [] for s in args.sites}
+    total_planned = len(args.sites) * len(seeds)
+    progress = _Progress(total=total_planned, enabled=not args.no_progress)
+
+    try:
+        # %%bash pipes stdout: force flush-on-newline so per-run lines appear live.
+        sys.stdout.reconfigure(line_buffering=True)
+        sys.stderr.reconfigure(line_buffering=True)
+    except (AttributeError, ValueError):
+        pass  # non-standard stdout (some test harnesses); flush=True on prints handles it
+
+    if progress.enabled:
+        print(f"Starting sensitivity: {len(args.sites)} site(s) × "
+              f"{len(seeds)} seed(s) = {total_planned} runs", flush=True)
+        print(f"  (resumable: cached runs print 'cached' and count as 0s)", flush=True)
+
+    def _emit_progress(force: bool = False) -> None:
+        if not progress.enabled:
+            return
+        if force or progress.processed % 3 == 0 or progress.processed == total_planned:
+            print(progress.line(), flush=True)
+
     for site, rate in zip(args.sites, args.arrivals_per_hour):
+        if progress.enabled:
+            print(f"\n--- {site} ({rate} veh/h) ---", flush=True)
         for seed in seeds:
             run_path = args.out / f"{site}_seed{seed:02d}.json"
             if run_path.exists() and not args.no_resume:
                 result = json.loads(run_path.read_text())
                 per_site[site].append(result)
-                print(f"  {site:20s} seed={seed:2d}  cached")
+                progress.bump("cached")
+                if progress.enabled:
+                    print(f"[{progress.processed:2d}/{progress.total}] "
+                          f"{site:20s} seed={seed:2d}  cached", flush=True)
+                _emit_progress()
                 continue
+            t0 = time.monotonic()
             try:
                 result = _run_one(args.city, site, seed, rate,
                                   args.duration, args.dt, args.behaviours,
                                   args.out, repo_root)
             except RuntimeError as e:
-                print(f"  {site:20s} seed={seed:2d}  FAILED: {e}",
-                      file=sys.stderr)
+                progress.bump("failed")
+                print(f"[{progress.processed:2d}/{progress.total}] "
+                      f"{site:20s} seed={seed:2d}  FAILED: {e}",
+                      file=sys.stderr, flush=True)
+                _emit_progress()
                 continue
+            per_run_s = time.monotonic() - t0
+            progress.bump("fresh", per_run_s)
             run_path.write_text(json.dumps(result, indent=2))
             per_site[site].append(result)
-            print(f"  {site:20s} seed={seed:2d}  conf={result['conflicts']:5d}  "
-                  f"ser={result['serious_pct']:5.1f}%  "
-                  f"pet_n={result['pet_events']:4d}  "
-                  f"med={result['pet_median']:.2f}s  "
-                  f"per_1k={result['per_1k']:.0f}")
+            if progress.enabled:
+                print(f"[{progress.processed:2d}/{progress.total}] "
+                      f"{site:20s} seed={seed:2d}  "
+                      f"conf={result['conflicts']:5d}  "
+                      f"ser={result['serious_pct']:5.1f}%  "
+                      f"pet_n={result['pet_events']:4d}  "
+                      f"med={result['pet_median']:.2f}s  "
+                      f"per_1k={result['per_1k']:.0f}  [{per_run_s:.0f}s]", flush=True)
+            _emit_progress()
+
+    if progress.enabled:
+        print(progress.line(), flush=True)
+        print(f"\nTotal: {progress.fresh} fresh, {progress.cached} cached, "
+              f"{progress.failed} failed, {_fmt_duration(progress.elapsed_s())} elapsed",
+              flush=True)
 
     summary = {"city": args.city, "paper_seed": args.paper_seed,
                "seeds": seeds, "sites": {}}
