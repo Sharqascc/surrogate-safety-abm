@@ -67,3 +67,30 @@ class TestCityProfile:
                 critical_gap_std_s=1.5,
                 approach_speed_85_kph=45.0,
             )
+
+
+def test_city_profile_does_not_have_dead_field():
+    """conflict_zone_radius_m was a zone-PET leftover, never read by the
+    engine. Removed; PET uses SimulationConfig.pet_conflict_radius_m."""
+    from surrogate_safety_abm.config.city_profiles import CityProfile, VADODARA
+    assert "conflict_zone_radius_m" not in CityProfile.model_fields
+    assert not hasattr(VADODARA, "conflict_zone_radius_m")
+
+
+def test_city_profile_docstring_says_probability_not_pcu():
+    """The pcu_composition docstring must describe it as probability per arrival.
+
+    Field is used as a categorical distribution in scenario.generate_one_agent
+    (rng.choice(..., p=weights)) — NOT as PCU shares.
+    """
+    from surrogate_safety_abm.config.city_profiles import CityProfile
+    doc = CityProfile.__doc__ or ""
+    assert "in PCU" not in doc
+    assert "Probability" in doc or "probability" in doc
+
+
+def test_city_profiles_still_construct():
+    """After removing the field, all city profiles still validate."""
+    from surrogate_safety_abm.config.city_profiles import CITY_PROFILES
+    for name, profile in CITY_PROFILES.items():
+        assert abs(sum(profile.pcu_composition.values()) - 1.0) < 1e-9

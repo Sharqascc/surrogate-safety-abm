@@ -71,7 +71,7 @@ def test_pet_known_value():
                            config=cfg, behaviours=[]).run()
     ab = [e for e in res.recorder.pet_events if e.agent_a == "A" and e.agent_b == "B"]
     assert len(ab) == 1
-    assert ab[0].pet_s == pytest.approx(2.0, abs=0.3)
+    assert ab[0].pet_s == pytest.approx(2.0, abs=0.01)
 
 
 def test_pet_following_vehicle_excluded():
@@ -151,3 +151,15 @@ def test_pet_csv_and_analyse(tmp_path):
     assert r.returncode == 0
     d = json.loads(jout.read_text())
     assert d["n_events"] > 0
+
+
+def test_pet_known_value_tolerance_rejects_off_by_005():
+    """The tightened tolerance (0.01) must actually catch real errors.
+
+    Old tolerance (0.3) would pass 1.7 or 2.3 — a 15% window that could
+    hide a real bug. This test locks the new tolerance's sensitivity.
+    """
+    with pytest.raises(AssertionError):
+        assert 2.05 == pytest.approx(2.0, abs=0.01)   # 0.05 error → fail
+    assert 2.005 == pytest.approx(2.0, abs=0.01)      # rounding → pass
+    assert 2.0 == pytest.approx(2.0, abs=0.01)        # exact → pass

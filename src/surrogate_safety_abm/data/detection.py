@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import os
+
 import numpy as np
 
 # UVH-26 class IDs (0-indexed in the YOLO checkpoint)
@@ -91,6 +93,43 @@ class Detection:
         return self.height / self.width if self.width > 0 else 0.0
 
 
+_DEFAULT_WEIGHTS_DIRNAME = "uvh26_weights"
+_DEFAULT_WEIGHTS_RELPATH = Path("weights") / "YOLOv11-S" / "best.pt"
+
+
+def _resolve_default_model_path() -> Path:
+    """Locate UVH-26 weights without a hardcoded absolute path.
+
+    Search order:
+      1. $UVH26_WEIGHTS_DIR/weights/YOLOv11-S/best.pt
+      2. ./uvh26_weights/weights/YOLOv11-S/best.pt  (cwd)
+      3. ~/uvh26_weights/weights/YOLOv11-S/best.pt  (home)
+
+    Raises FileNotFoundError listing every candidate if none exists.
+
+    Regression: this default was formerly ``/content/uvh26_weights/...``,
+    which silently broke anywhere except Colab.
+    """
+    candidates: list[Path] = []
+    env_dir = os.environ.get("UVH26_WEIGHTS_DIR")
+    if env_dir:
+        candidates.append(Path(env_dir) / _DEFAULT_WEIGHTS_RELPATH)
+    candidates.append(Path.cwd() / _DEFAULT_WEIGHTS_DIRNAME / _DEFAULT_WEIGHTS_RELPATH)
+    candidates.append(Path.home() / _DEFAULT_WEIGHTS_DIRNAME / _DEFAULT_WEIGHTS_RELPATH)
+
+    for c in candidates:
+        if c.exists():
+            return c
+
+    tried = "\n  ".join(str(c) for c in candidates)
+    raise FileNotFoundError(
+        "UVH-26 weights not found. Tried:\n  " + tried +
+        "\n\nSet $UVH26_WEIGHTS_DIR, place weights at ./uvh26_weights/, "
+        "or pass model_path= explicitly. "
+        "Run snapshot_download for iisc-aim/UVH-26 first."
+    )
+
+
 class Detector:
     """UVH-26-trained detector wrapper.
 
@@ -103,7 +142,7 @@ class Detector:
 
     def __init__(
         self,
-        model_path: str | Path = "/content/uvh26_weights/weights/YOLOv11-S/best.pt",
+        model_path: str | Path | None = None,
         confidence_threshold: float = 0.25,
         imgsz: int = 1280,
         tracker_yaml: str = "bytetrack.yaml",
@@ -116,14 +155,18 @@ class Detector:
             imgsz: Inference resolution in pixels.
             tracker_yaml: ByteTrack configuration filename.
         """
-        from ultralytics import YOLO  # lazy import
+        if model_path is None:
+            model_path = _resolve_default_model_path()
+        else:
+            model_path = Path(model_path)
+            if not model_path.exists():
+                raise FileNotFoundError(
+                    f"UVH-26 weights not found: {model_path}. "
+                    "Run snapshot_download for iisc-aim/UVH-26 first."
+                )
 
-        model_path = Path(model_path)
-        if not model_path.exists():
-            raise FileNotFoundError(
-                f"UVH-26 weights not found: {model_path}. "
-                "Run snapshot_download for iisc-aim/UVH-26 first."
-            )
+        from ultralytics import YOLO  # lazy import (after path check)
+
         self.model = YOLO(str(model_path))
         self.conf = confidence_threshold
         self.imgsz = imgsz
