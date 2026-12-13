@@ -42,6 +42,7 @@ Commands:
   analyse     Summarise / classify / collapse / fit a single conflicts CSV
   status      Report commands, validation, dead code, dead config
   calibrate   Recommend arrivals-per-hour for a study site
+  sensitivity Multi-seed runs + mean/SD (three-leg-verified)
   release     Commit, push, open PR, wait for checks, merge
 
 Global flags (consumed anywhere):
@@ -58,7 +59,8 @@ def __getattr__(name: str):
     `main.cli`, `main.metrics_cli`, `main.release` are resolved only on
     access, keeping `import main` cheap and numpy-free.
     """
-    if name in ("cli", "metrics_cli", "release", "analyse", "status", "calibrate"):
+    if name in ("cli", "metrics_cli", "release", "analyse", "status",
+                "calibrate", "sensitivity"):
         mod = importlib.import_module(f"surrogate_safety_abm.{name}")
         globals()[name] = mod  # cache: subsequent access is a plain attribute hit
         return mod
@@ -109,6 +111,11 @@ def _cmd_status(rest: list[str], no_install: bool) -> int:
     return status.main(rest)
 
 
+def _cmd_sensitivity(rest: list[str], no_install: bool) -> int:
+    from surrogate_safety_abm import sensitivity
+    return sensitivity.main(rest)
+
+
 def _cmd_release(rest: list[str], no_install: bool) -> int:
     from surrogate_safety_abm import release
     return release.main(rest)
@@ -123,6 +130,7 @@ _COMMANDS = {
     "analyse":  _cmd_analyse,
     "status":   _cmd_status,
     "calibrate": _cmd_calibrate,
+    "sensitivity": _cmd_sensitivity,
 }
 
 
