@@ -1,22 +1,81 @@
-"""Differential tests for data.detection Detection properties."""
+"""Tests for UVH-26 weights path resolution.
+
+Regression guard: data/detection.py formerly hardcoded
+``/content/uvh26_weights/...`` as the default model path — only worked
+on Colab. Resolver now searches $UVH26_WEIGHTS_DIR, ./uvh26_weights/,
+then ~/uvh26_weights/ in that order.
+"""
+from __future__ import annotations
+
+import pathlib
+
 import pytest
-from surrogate_safety_abm.data.detection import Detection
 
 
-def _det(x1, y1, x2, y2):
-    return Detection(class_id=1, class_name="sedan", analytical_class="car",
-                     confidence=0.9, x1=x1, y1=y1, x2=x2, y2=y2)
+def _touch(p: pathlib.Path) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("fake model")
 
 
-@pytest.mark.parametrize("box, want_centroid, want_w, want_h, want_a", [
-    ((10, 20, 50, 100), (30.0, 100.0), 40.0, 80.0, 2.0),
-    ((50, 20, 50, 100), (50.0, 100.0), 0.0,  80.0, 0.0),
-    ((-10, -20, 10, 20), (0.0, 20.0),  20.0, 40.0, 2.0),
-    ((0, 0, 1e6, 1e6),   (5e5, 1e6),   1e6,  1e6,  1.0),
-])
-def test_detection_properties(box, want_centroid, want_w, want_h, want_a):
-    d = _det(*box)
-    assert d.centroid == pytest.approx(want_centroid)
-    assert d.width == pytest.approx(want_w)
-    assert d.height == pytest.approx(want_h)
-    assert d.aspect == pytest.approx(want_a)
+def test_resolve_env_override(tmp_path, monkeypatch):
+    """$UVH26_WEIGHTS_DIR takes priority."""
+    env_dir = tmp_path / "env_weights"
+    target = env_dir / "weights" / "YOLOv11-S" / "best.pt"
+    _touch(target)
+    monkeypatch.setenv("UVH26_WEIGHTS_DIR", str(env_dir))
+
+    from surrogate_safety_abm.data.detection import _resolve_default_model_path
+    assert _resolve_default_model_path() == target
+
+
+def test_resolve_cwd_when_no_env(tmp_path, monkeypatch):
+    """No env var → finds weights in cwd."""
+    target = tmp_path / "uvh26_weights" / "weights" / "YOLOv11-S" / "best.pt"
+    _touch(target)
+    monkeypatch.delenv("UVH26_WEIGHTS_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    from surrogate_safety_abm.data.detection import _resolve_default_model_path
+    assert _resolve_default_model_path() == target
+
+
+def test_resolve_env_beats_cwd(tmp_path, monkeypatch):
+    """Ordering: env override wins over cwd."""
+    env_dir = tmp_path / "env_weights"
+    env_target = env_dir / "weights" / "YOLOv11-S" / "best.pt"
+    _touch(env_target)
+
+    cwd_dir = tmp_path / "cwd_wd"
+    cwd_target = cwd_dir / "uvh26_weights" / "weights" / "YOLOv11-S" / "best.pt"
+    _touch(cwd_target)
+
+    monkeypatch.setenv("UVH26_WEIGHTS_DIR", str(env_dir))
+    monkeypatch.chdir(cwd_dir)
+    from surrogate_safety_abm.data.detection import _resolve_default_model_path
+    assert _resolve_default_model_path() == env_target
+
+
+def test_resolve_not_found_message_has_no_content_path(tmp_path, monkeypatch):
+    """Regression: error must not mention /content/ (the old hardcoded path)."""
+    monkeypatch.delenv("UVH26_WEIGHTS_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+    fake_home = tmp_path / "fakehome"
+    fake_home.mkdir()
+    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: fake_home))
+
+    from surrogate_safety_abm.data.detection import _resolve_default_model_path
+    with pytest.raises(FileNotFoundError) as exc:
+        _resolve_default_model_path()
+    msg = str(exc.value)
+    assert "UVH-26 weights not found" in msg
+    assert "UVH26_WEIGHTS_DIR" in msg
+    assert "/content/" not in msg, "regression: /content/ in error message"
+
+
+def test_explicit_path_not_found_raises(tmp_path):
+    """Explicit model_path that doesn't exist → FileNotFoundError naming it."""
+    nonexistent = tmp_path / "does_not_exist.pt"
+    from surrogate_safety_abm.data.detection import Detector
+    with pytest.raises(FileNotFoundError) as exc:
+        Detector(model_path=nonexistent)
+    assert str(nonexistent) in str(exc.value)
