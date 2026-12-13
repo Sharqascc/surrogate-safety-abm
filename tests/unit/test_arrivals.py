@@ -175,7 +175,65 @@ def test_calibrate_main_raw_pcu(capsys):
     assert "avg_pcu" not in data
 
 
-# ── fleet-size + dwell-cap regression (PR #46 fix guards) ──────────────
+def test_calibrate_doc_serious_range():
+    """The stated SERIOUS range in calibrate.py must match verified behaviour.
+
+    History: pre-PCU-correction, calibrated runs produced ~12-21% SERIOUS.
+    After PCU correction (Dec 10) the verified range is 21-28%. The string
+    was stale from Dec 8 through Dec 13. This test locks the doc to the
+    current verified range so drift is caught before another paper goes out.
+
+    Parses via ast because the claim is split across adjacent string
+    literals in the source (concatenated at import, not in file text).
+    """
+    import ast, re
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[2] / "src/surrogate_safety_abm/calibrate.py"
+    tree = ast.parse(src.read_text())
+    found = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            m = re.search(r"SERIOUS to (\d+)-(\d+)%", node.value)
+            if m:
+                found = (int(m.group(1)), int(m.group(2)))
+                break
+    assert found is not None, (
+        "no 'SERIOUS to X-Y%' claim found in calibrate.py string constants"
+    )
+    assert found == (21, 28), (
+        f"calibrate.py says SERIOUS {found[0]}-{found[1]}% but verified range is 21-28%"
+    )
+
+
+def test_calibrated_serious_share_in_plausible_band(tmp_path):
+    """A 300s calibrated run must produce SERIOUS% in [15, 35].
+
+    Independent guard: even if the doc string isn't updated, a code drift
+    that pushes SERIOUS% outside this band will fail this test. The 300s
+    window yields ~1000 conflicts so sample variance is well below the
+    band width at the verified 21-28% range.
+    """
+    import json, os, subprocess, sys
+    from pathlib import Path
+    R = Path(__file__).resolve().parents[2]
+    env = {**os.environ, "PYTHONPATH": f"{R}/src:{R}"}
+    out = tmp_path / "c.csv"
+    r = subprocess.run([sys.executable, "-m", "surrogate_safety_abm.main",
+        "simulate", "--city", "vadodara", "--site", "qismat_chowck",
+        "--arrivals-per-hour", "3556", "--duration", "300", "--dt", "0.1",
+        "--behaviours", "calibrated", "--out", str(out)],
+        cwd=str(R), capture_output=True, text=True, env=env, timeout=180)
+    assert r.returncode == 0, r.stderr[-400:]
+    jout = tmp_path / "sev.json"
+    r = subprocess.run([sys.executable, "-m", "surrogate_safety_abm.main",
+        "analyse", "--csv", str(out), "--mode", "severity", "--out", str(jout)],
+        cwd=str(R), capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 0, r.stderr[-400:]
+    d = json.loads(jout.read_text())
+    ser_pct = 100 * d["proportions"]["SERIOUS"]
+    assert 15.0 <= ser_pct <= 35.0, (
+        f"calibrated SERIOUS {ser_pct:.1f}% outside [15, 35]"
+    )
 
 def test_fleet_size_bounded_by_calibration():
     """Fleet must stay near calibrate's predicted bound.
